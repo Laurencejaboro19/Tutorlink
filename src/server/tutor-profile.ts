@@ -4,7 +4,9 @@ import { db } from "@/db";
 import { exams, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
+import { discardDocument, documentRefFor, markDocumentDeleted, parseDocumentRef, uploadDocument } from "./documents";
 import { recomputeTutorRank } from "./ranking";
+import { deleteDocument } from "@/lib/blob";
 import type { Tone } from "@/components/ui";
 
 export type TutorProfile = typeof tutorProfiles.$inferSelect;
@@ -66,41 +68,126 @@ export async function updateTutorProfile(
   });
 }
 
-export async function addQualification(tutorId: string, input: { title: string; institution: string; yearObtained: number | null; documentRef: string | null }) {
-  return db.transaction(async (tx) => {
-    const [row] = await tx.insert(tutorQualifications).values({ tutorId, ...input, status: "pending" }).returning();
-    // A new entry re-opens qualification review unless it was already verified.
-    await tx.update(tutorProfiles).set({ qualificationStatus: "pending", updatedAt: new Date() }).where(and(eq(tutorProfiles.userId, tutorId), inArray(tutorProfiles.qualificationStatus, ["not_submitted", "rejected", "needs_info"])));
-    await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.added", targetType: "tutor", targetId: tutorId, after: { id: row.id, title: input.title, institution: input.institution } }, tx);
+/** Remove a storage object whose row was already soft-deleted. Best effort: the row is the record. */
+async function dropStoredObject(removed: { storageKey: string; downloadUrl: string | null } | null) {
+  if (removed) await deleteDocument(removed.storageKey, removed.downloadUrl).catch((e) => console.error("blob delete failed", e));
+}
+
+/** A file is optional: many tutors present documents in person, which stays allowed. */
+export async function addQualification(tutorId: string, input: { title: string; institution: string; yearObtained: number | null; file?: File | null }) {
+  const uploaded = input.file ? await uploadDocument({ ownerId: tutorId, kind: "qualification", file: input.file }) : null;
+  try {
+    return await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(tutorQualifications)
+        .values({ tutorId, title: input.title, institution: input.institution, yearObtained: input.yearObtained, documentRef: uploaded ? documentRefFor(uploaded.id) : null, status: "pending" })
+        .returning();
+      // A new entry re-opens qualification review unless it was already verified.
+      await tx.update(tutorProfiles).set({ qualificationStatus: "pending", updatedAt: new Date() }).where(and(eq(tutorProfiles.userId, tutorId), inArray(tutorProfiles.qualificationStatus, ["not_submitted", "rejected", "needs_info"])));
+      await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.added", targetType: "tutor", targetId: tutorId, after: { id: row.id, title: input.title, institution: input.institution, documentId: uploaded?.id ?? null } }, tx);
+      return row;
+    });
+  } catch (e) {
+    if (uploaded) await discardDocument(uploaded.id).catch(() => {});
+    throw e;
+  }
+}
+
+/** Swap the evidence on a qualification that has not been verified yet. */
+export async function replaceQualificationDocument(tutorId: string, qualificationId: string, file: File) {
+  const uploaded = await uploadDocument({ ownerId: tutorId, kind: "qualification", file });
+  try {
+    const { row, superseded } = await db.transaction(async (tx) => {
+      // Ownership is re-checked from the database, never taken from the form.
+      const [q] = await tx.select().from(tutorQualifications).where(and(eq(tutorQualifications.id, qualificationId), eq(tutorQualifications.tutorId, tutorId))).for("update");
+      if (!q) throw new DomainError("Qualification not found.");
+      if (q.status === "verified") throw new DomainError("This qualification is already verified. Add a new entry instead of replacing the file.");
+      if (q.status !== "pending" && q.status !== "needs_info") throw new DomainError("You cannot replace the file on this qualification.");
+      const old = parseDocumentRef(q.documentRef);
+      await tx.update(tutorQualifications).set({ documentRef: documentRefFor(uploaded.id), status: "pending", reviewNote: null }).where(eq(tutorQualifications.id, q.id));
+      await tx.update(tutorProfiles).set({ qualificationStatus: "pending", updatedAt: new Date() }).where(and(eq(tutorProfiles.userId, tutorId), inArray(tutorProfiles.qualificationStatus, ["not_submitted", "rejected", "needs_info"])));
+      const superseded = old?.kind === "document" && old.documentId !== uploaded.id ? await markDocumentDeleted(old.documentId, tx) : null;
+      await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.document_replaced", targetType: "tutor", targetId: tutorId, before: { id: q.id, documentRef: q.documentRef, status: q.status }, after: { id: q.id, documentId: uploaded.id } }, tx);
+      return { row: q, superseded };
+    });
+    await dropStoredObject(superseded);
     return row;
-  });
+  } catch (e) {
+    await discardDocument(uploaded.id).catch(() => {});
+    throw e;
+  }
 }
 
 export async function removeQualification(tutorId: string, id: string) {
-  return db.transaction(async (tx) => {
+  const { row, superseded } = await db.transaction(async (tx) => {
     const [row] = await tx.delete(tutorQualifications).where(and(eq(tutorQualifications.id, id), eq(tutorQualifications.tutorId, tutorId))).returning();
     if (!row) throw new DomainError("Qualification not found.");
     const [{ n }] = await tx.select({ n: count() }).from(tutorQualifications).where(eq(tutorQualifications.tutorId, tutorId));
     if (n === 0) await tx.update(tutorProfiles).set({ qualificationStatus: "not_submitted", updatedAt: new Date() }).where(eq(tutorProfiles.userId, tutorId));
+    const attached = parseDocumentRef(row.documentRef);
+    const superseded = attached?.kind === "document" ? await markDocumentDeleted(attached.documentId, tx) : null;
     await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.removed", targetType: "tutor", targetId: tutorId, before: { id: row.id, title: row.title, status: row.status } }, tx);
     await recomputeTutorRank(tutorId, tx);
-    return row;
+    return { row, superseded };
   });
+  await dropStoredObject(superseded);
+  return row;
 }
 
-/** Tutor submits identity details for admin review. Status always goes to "pending" — never "verified". */
-export async function submitIdentity(tutorId: string, input: { documentType: string; documentNumber: string }) {
-  return db.transaction(async (tx) => {
-    const [p] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, tutorId)).for("update");
-    if (!p) throw new DomainError("Tutor profile not found.");
-    if (p.identityStatus === "verified") throw new DomainError("Your identity is already verified.");
-    if (p.identityStatus === "pending") throw new DomainError("Your submission is already under review.");
-    await tx
-      .update(tutorProfiles)
-      .set({ identityStatus: "pending", identityDocumentType: input.documentType, identityDocumentRef: input.documentNumber, identityReviewNote: null, updatedAt: new Date() })
-      .where(eq(tutorProfiles.userId, tutorId));
-    await audit({ actorId: tutorId, actorRole: "tutor", action: "identity.submitted", targetType: "tutor", targetId: tutorId, after: { documentType: input.documentType } }, tx);
-  });
+function assertIdentitySubmittable(status: TutorProfile["identityStatus"]) {
+  if (status === "verified") throw new DomainError("Your identity is already verified.");
+  if (status === "pending") throw new DomainError("Your submission is already under review.");
+}
+
+/**
+ * Tutor submits identity evidence for admin review. Status always goes to "pending" —
+ * never "verified". A file is optional (some tutors present the document in person); when
+ * one is given, `identityDocumentRef` holds `doc:<uuid>` and the superseded upload is
+ * soft-deleted. Without a file the typed document number is stored as before.
+ */
+export async function submitIdentity(tutorId: string, input: { documentType: string; documentNumber: string; file?: File | null }) {
+  // Check the state before spending an upload slot on a submission that cannot be accepted.
+  const existing = await db.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, tutorId) });
+  if (!existing) throw new DomainError("Tutor profile not found.");
+  assertIdentitySubmittable(existing.identityStatus);
+
+  const uploaded = input.file ? await uploadDocument({ ownerId: tutorId, kind: "identity", file: input.file }) : null;
+  try {
+    const superseded = await db.transaction(async (tx) => {
+      const [p] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, tutorId)).for("update");
+      if (!p) throw new DomainError("Tutor profile not found.");
+      assertIdentitySubmittable(p.identityStatus);
+      const old = parseDocumentRef(p.identityDocumentRef);
+      await tx
+        .update(tutorProfiles)
+        .set({
+          identityStatus: "pending",
+          identityDocumentType: input.documentType,
+          identityDocumentRef: uploaded ? documentRefFor(uploaded.id) : input.documentNumber,
+          identityReviewNote: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(tutorProfiles.userId, tutorId));
+      const superseded = uploaded && old?.kind === "document" && old.documentId !== uploaded.id ? await markDocumentDeleted(old.documentId, tx) : null;
+      await audit(
+        {
+          actorId: tutorId,
+          actorRole: "tutor",
+          action: "identity.submitted",
+          targetType: "tutor",
+          targetId: tutorId,
+          before: { identityStatus: p.identityStatus },
+          after: { documentType: input.documentType, documentId: uploaded?.id ?? null, supersededDocumentId: superseded?.id ?? null },
+        },
+        tx,
+      );
+      return superseded;
+    });
+    await dropStoredObject(superseded);
+  } catch (e) {
+    if (uploaded) await discardDocument(uploaded.id).catch(() => {});
+    throw e;
+  }
 }
 
 export type ListingRequirement = { key: string; label: string; met: boolean; href: string; hint: string };

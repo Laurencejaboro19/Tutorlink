@@ -2,14 +2,15 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { payments, users, webhookEvents } from "@/db/schema";
+import { payments, payouts, users, webhookEvents } from "@/db/schema";
 import { appUrl } from "@/lib/email";
 import { compareNgn, ngn, percentOf, minNgn, type Ngn } from "@/lib/money";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { onBookingPaid, onBookingPaymentFailed } from "./bookings";
-import { initializePayment, verifyByReference, verifyTransaction, type VerifiedTransaction } from "./flutterwave";
+import { fetchTransfer, initializePayment, verifyByReference, verifyTransaction, type ProviderTransfer, type VerifiedTransaction } from "./flutterwave";
 import { postLedger } from "./ledger";
+import { markPayoutCompleted, markPayoutFailed } from "./payouts";
 import { onSubscriptionPaid, onSubscriptionPaymentFailed } from "./subscriptions";
 
 /**
@@ -160,10 +161,13 @@ export async function applyVerification(v: VerifiedTransaction) {
  * Webhook entry point. Records the raw event with a unique key, re-verifies with the
  * provider, applies. Returns a short outcome for the HTTP response.
  */
-export async function handleWebhookEvent(payload: { event?: string; data?: Partial<VerifiedTransaction> & { id?: number; status?: string } }) {
+export async function handleWebhookEvent(payload: {
+  event?: string;
+  data?: Partial<VerifiedTransaction> & Partial<ProviderTransfer> & { id?: number; status?: string };
+}) {
   const eventType = payload.event ?? "unknown";
   const data = payload.data ?? {};
-  const eventKey = `${eventType}:${data.id ?? data.tx_ref ?? "?"}:${data.status ?? "?"}`;
+  const eventKey = `${eventType}:${data.id ?? data.tx_ref ?? data.reference ?? "?"}:${data.status ?? "?"}`;
   const [row] = await db
     .insert(webhookEvents)
     .values({ provider: "flutterwave", eventKey, eventType, payload: payload as object })
@@ -172,6 +176,11 @@ export async function handleWebhookEvent(payload: { event?: string; data?: Parti
   if (!row) return { outcome: "duplicate" as const };
 
   try {
+    if (eventType === "transfer.completed") {
+      const outcome = await applyTransferEvent(payload.data as Partial<ProviderTransfer> | undefined);
+      await db.update(webhookEvents).set({ processedAt: new Date(), outcome }).where(eq(webhookEvents.id, row.id));
+      return { outcome };
+    }
     if (eventType !== "charge.completed" || !data.tx_ref) {
       await db.update(webhookEvents).set({ processedAt: new Date(), outcome: "ignored" }).where(eq(webhookEvents.id, row.id));
       return { outcome: "ignored" as const };
@@ -193,6 +202,43 @@ export async function handleWebhookEvent(payload: { event?: string; data?: Parti
       .where(eq(webhookEvents.id, row.id));
     throw e;
   }
+}
+
+/**
+ * Flutterwave sends BOTH payout outcomes as `transfer.completed`, distinguished only by
+ * `data.status`. As with charges, the body is not trusted: the transfer is read back from
+ * the provider and that result decides. `markPayoutCompleted` / `markPayoutFailed` are
+ * themselves idempotent and lock the payout row, so a replayed or out-of-order delivery
+ * cannot double-complete a payout or double-reverse its ledger entry.
+ */
+export async function applyTransferEvent(data: Partial<ProviderTransfer> | undefined) {
+  const reference = data?.reference;
+  if (!reference) return "ignored";
+
+  const payout = await db.query.payouts.findFirst({ where: eq(payouts.reference, reference) });
+  if (!payout) return "unknown_reference";
+  if (payout.status === "completed" || payout.status === "failed") return `already_${payout.status}`;
+
+  let transfer: ProviderTransfer;
+  try {
+    transfer = data.id ? await fetchTransfer(data.id) : ({ ...data, reference } as ProviderTransfer);
+  } catch (e) {
+    // Could not re-read it: leave the payout alone for finance rather than acting on the body.
+    console.warn("transfer re-verification failed", reference, e instanceof Error ? e.message : e);
+    return "verification_failed";
+  }
+
+  const status = String(transfer.status ?? "").toUpperCase();
+  if (status === "SUCCESSFUL") {
+    await markPayoutCompleted(null, payout.id, transfer);
+    return "payout_completed";
+  }
+  if (status === "FAILED") {
+    await markPayoutFailed(null, payout.id, transfer.complete_message?.trim() || "The bank transfer failed at the provider.", transfer);
+    return "payout_failed";
+  }
+  // NEW / PENDING: nothing has settled yet; a later delivery will carry the outcome.
+  return `pending_${status.toLowerCase() || "unknown"}`;
 }
 
 /** Expire stale `initiated` payments (cron). Bookings on hold are released by the bookings cron. */

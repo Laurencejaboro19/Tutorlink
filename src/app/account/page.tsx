@@ -1,6 +1,8 @@
 import { AppHeader, SiteFooter } from "@/components/shell";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { emailProviderConfigured } from "@/lib/email";
+import { effectivePrefs } from "@/lib/notification-prefs";
 import { listStates, locationLabel } from "@/server/reference";
 import { AccountForms } from "./account-forms";
 
@@ -24,7 +26,13 @@ export default async function AccountPage() {
               {user.emailVerifiedAt ? <Badge tone="success">Email verified</Badge> : <Badge tone="warning">Email not verified</Badge>}
             </div>
           </Card>
-          <AccountForms states={states} user={{ displayName: user.displayName, phone: user.phone, stateId: user.stateId, lgaId: user.lgaId, cityId: user.cityId, isStudent: user.isStudent, isTutor: user.isTutor }} locationText={loc} />
+          <AccountForms
+            states={states}
+            user={{ displayName: user.displayName, phone: user.phone, stateId: user.stateId, lgaId: user.lgaId, cityId: user.cityId, isStudent: user.isStudent, isTutor: user.isTutor }}
+            locationText={loc}
+            emailPrefs={effectivePrefs(user)}
+            emailConfigured={emailProviderConfigured()}
+          />
         </div>
       </main>
       <SiteFooter />

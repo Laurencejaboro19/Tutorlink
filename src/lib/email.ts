@@ -16,6 +16,16 @@ function debugLinksAllowed() {
   return process.env.NODE_ENV !== "production" || process.env.EMAIL_DEBUG_LINKS === "true";
 }
 
+/**
+ * True when this deployment can actually hand a message to a provider. Used by the
+ * notification queue (so an unconfigured deployment marks mail "skipped" instead of
+ * collecting fake failures) and by the account page. Reports configuration only —
+ * never the credentials themselves.
+ */
+export function emailProviderConfigured() {
+  return Boolean((process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) || process.env.RESEND_API_KEY);
+}
+
 export async function sendEmail(opts: { to: string; subject: string; html: string; text: string; debugLink?: string }): Promise<SentEmail> {
   const from = process.env.EMAIL_FROM ?? "TutorLink <no-reply@tutorlink.ng>";
   const debugLink = debugLinksAllowed() ? opts.debugLink : undefined;

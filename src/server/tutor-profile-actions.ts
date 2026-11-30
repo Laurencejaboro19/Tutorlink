@@ -4,9 +4,15 @@ import { z } from "zod";
 import { assertRole } from "@/lib/auth";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
-import { addQualification, IDENTITY_DOCUMENT_TYPES, removeQualification, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
+import { addQualification, IDENTITY_DOCUMENT_TYPES, removeQualification, replaceQualificationDocument, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
+
+/** The one file input on these forms. An untouched file input posts a zero-byte File. */
+function pickFile(formData: FormData, name = "document"): File | null {
+  const value = formData.get(name);
+  return value instanceof File && value.size > 0 ? value : null;
+}
 
 const profileSchema = z.object({
   headline: z.string().trim().max(120, "Keep the headline under 120 characters").optional().or(z.literal("")),
@@ -52,7 +58,6 @@ const qualificationSchema = z.object({
     .optional()
     .transform((v) => (v === undefined || v === "" ? null : Number(v)))
     .refine((v) => v === null || (Number.isInteger(v) && v >= 1950 && v <= new Date().getFullYear()), "Enter a valid year"),
-  documentRef: z.string().trim().max(300).optional().or(z.literal("")),
 });
 
 export async function addQualificationAction(_prev: R, formData: FormData): Promise<R> {
@@ -60,8 +65,22 @@ export async function addQualificationAction(_prev: R, formData: FormData): Prom
     const user = await assertRole("tutor");
     const parsed = parseForm(qualificationSchema, formData);
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
-    await addQualification(user.id, { ...parsed.data, documentRef: parsed.data.documentRef || null });
+    await addQualification(user.id, { ...parsed.data, file: pickFile(formData) });
     return succeed(undefined, "Qualification added and queued for review.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function replaceQualificationDocumentAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertRole("tutor");
+    const parsed = parseForm(z.object({ id: uuidSchema }), formData);
+    if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
+    const file = pickFile(formData);
+    if (!file) return fail("Choose a file to upload.", { document: ["Choose a file"] });
+    await replaceQualificationDocument(user.id, parsed.data.id, file);
+    return succeed(undefined, "File replaced. The qualification is queued for review again.");
   } catch (e) {
     return toActionError(e);
   }
@@ -96,7 +115,7 @@ export async function submitIdentityAction(_prev: R, formData: FormData): Promis
     const parsed = parseForm(identitySchema, formData);
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     if (!parsed.data.consent) return fail("Confirm that the details are yours and accurate.", { consent: ["Required"] });
-    await submitIdentity(user.id, { documentType: parsed.data.documentType, documentNumber: parsed.data.documentNumber });
+    await submitIdentity(user.id, { documentType: parsed.data.documentType, documentNumber: parsed.data.documentNumber, file: pickFile(formData) });
     return succeed(undefined, "Submitted for review. We will notify you when it is checked.");
   } catch (e) {
     return toActionError(e);

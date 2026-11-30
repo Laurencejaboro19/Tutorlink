@@ -53,7 +53,69 @@ The first account registered with `ADMIN_BOOTSTRAP_EMAIL` becomes a **super admi
 
 ## Environment variables
 
-See `.env.example`. Required in production: `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `AUTH_SECRET` (≥32 random bytes), `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_PUBLIC_KEY`, `FLUTTERWAVE_WEBHOOK_HASH`, `CRON_SECRET`, `ADMIN_BOOTSTRAP_EMAIL`. Optional: `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS` (e.g. Gmail App Password) or `RESEND_API_KEY`, plus `EMAIL_FROM` (email delivery); `EMAIL_DEBUG_LINKS=true` shows links on screen during first setup only, `PAYOUTS_ENABLED=true` (only after the go-live checklist), `FLUTTERWAVE_MODE=live`.
+See `.env.example`. Required in production: `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `AUTH_SECRET` (≥32 random bytes), `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_PUBLIC_KEY`, `FLUTTERWAVE_WEBHOOK_HASH`, `CRON_SECRET`, `ADMIN_BOOTSTRAP_EMAIL`. Optional: `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS` (e.g. Gmail App Password) or `RESEND_API_KEY`, plus `EMAIL_FROM` (email delivery); `EMAIL_DEBUG_LINKS=true` shows links on screen during first setup only, `PAYOUTS_ENABLED=true` (only after the go-live checklist), `FLUTTERWAVE_MODE=live`, `BLOB_READ_WRITE_TOKEN` (document storage, below).
+
+### Document storage
+
+Tutors upload identity and qualification evidence (PDF/JPG/PNG/WebP, max 8 MB) through `/tutor/profile`; the bytes go to Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set, and to `.uploads/` on the server's own disk when it is not. The `documents` table holds only metadata plus the storage key and blob URL, and the reference stored on the tutor's record is `doc:<uuid>` (older free-text references still render, labelled as declared by the tutor).
+
+* **`BLOB_READ_WRITE_TOKEN`** — create a Blob store in the Vercel dashboard (Storage → Blob) and connect it to the project; Vercel injects this variable. Set it in Production and Preview.
+* **Public-URL trade-off** — Vercel Blob has no private mode, so every blob URL is fetchable by anyone holding it. Uploads therefore use a random key with `addRandomSuffix`, the URL is stored server-side only and is never sent to a browser, and bytes are served exclusively through `/api/documents/[id]`, which re-checks the viewer (owner, or a `super`/`moderator` admin) against the database and audits every admin view of someone else's document.
+* **Local fallback** — without the token, files are written under `.uploads/<uuid>/<name>` (git-ignored). This is for development only: the folder is not shared between serverless instances and does not survive a redeploy.
+* Replacing an identity document resets verification to *pending* and soft-deletes the superseded file (row flagged, object removed from storage).
+
+## Notification emails
+
+Every event that writes an in-app notification can also be emailed. `notify()` (`src/lib/notify.ts`) stays
+inside the caller's transaction: it writes the in-app row and decides `notifications.email_status`
+(`queued` or `skipped`) — it never sends, because an SMTP round-trip inside a booking or payment
+transaction would hold a database transaction open on the network.
+
+**Categories** (`src/lib/notification-prefs.ts`) map each notification `type` to one switch, all ON by
+default, each overridable per user in `users.email_prefs` (jsonb) from **Account settings → Notification
+emails** (`/account#notifications`):
+
+| Category | Covers |
+| --- | --- |
+| `bookings` | confirmations, cancellations, reschedules, reminders, dispute outcomes, new reviews |
+| `payments` | payment results, refunds, payouts, credits, subscription changes |
+| `account` | identity/qualification decisions, admin access, account reinstatement |
+| `rewards` | referral milestones, leaderboard placements, reward decisions |
+| `messages_admin` | report outcomes, listing removals, challenge review decisions |
+
+A type that is **not** in the map stays in-app only — a new `notify()` call can never start emailing people
+by accident. Rows are also marked `skipped` (with the reason in `email_error`) when the user turned the
+category off, the address is not verified, or the account was deleted. There is no promotional category
+because nothing here sends marketing email; a future one must default to OFF.
+
+**Queue and workers.** `flushEmailQueue({ limit })` (`src/server/email-queue.ts`) claims queued rows
+oldest-first with `SELECT … FOR UPDATE SKIP LOCKED`, incrementing `email_attempts` in the claiming
+statement; that counter is also the backoff cursor (next attempt due at
+`email_queued_at + [0, 5, 20, 60] minutes`), so two workers never send the same row twice. It renders the
+shared layout (`src/lib/email-templates.ts` — inline styles, 560px, text wordmark, no remote images, no
+tracking pixel, plain-text alternative), calls `sendEmail()`, and records `sent` or `failed` with the
+provider's error. Up to **4 attempts**, then the row is left `failed`. It returns
+`{ claimed, sent, failed, skipped, providerConfigured }`.
+
+With **no provider configured** nothing is attempted: due rows become `skipped` with the reason and
+`providerConfigured: false`, so an unconfigured deployment never builds a backlog of failures that never
+happened. Preferences are enforced again at send time, so switching a category off stops mail that is
+already queued. Admins see 7-day queued/sent/failed/skipped counts on the admin overview.
+
+**Schedules.** `/api/cron/email` runs the flush (run key `email:<YYYY-MM-DDTHH:MM>Z`, so it may run many
+times a day), and `/api/cron/daily` runs a flush as its last step (safety net, and the only email run on a
+Hobby plan). `vercel.json` schedules `/api/cron/email` **daily** (`15 2 * * *`) because the Vercel **Hobby
+plan only allows daily cron jobs**; on a **Pro plan** change that entry's schedule to `*/5 * * * *` for a
+five-minute cadence. Either route can be run by hand:
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" https://<your-domain>/api/cron/email | jq
+```
+
+**Configuring a provider.** Set either SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` — e.g. Gmail
+with an App Password) **or** `RESEND_API_KEY`, plus `EMAIL_FROM` (`"TutorLink <no-reply@your-domain>"`). SMTP
+wins when both are set. Verify your sending domain (SPF/DKIM) before going live. The account page and the
+admin overview both state whether delivery is configured; neither ever shows the credentials.
 
 ## Payments: test mode vs live mode
 
@@ -66,6 +128,11 @@ Flow: `createPaymentIntent` → `/pay/[id]` asks Flutterwave for a hosted link (
 
 Dashboard → Settings → Webhooks → URL `https://<your-domain>/api/webhooks/flutterwave`, secret hash = `FLUTTERWAVE_WEBHOOK_HASH`. Requests without a matching `verif-hash` header get **401**. Events are stored in `webhook_events` with a unique key (`event:id:status`), so duplicates and out-of-order deliveries are harmless; failed processing returns 500 so Flutterwave retries.
 
+Two event types are handled:
+
+* **`charge.completed`** — a booking or subscription payment. The transaction is re-verified with `GET /v3/transactions/{id}/verify` and settled by `applyVerification`.
+* **`transfer.completed`** — a tutor payout. Flutterwave sends this for **both** outcomes, distinguished only by `data.status` (`SUCCESSFUL` / `FAILED`), so the transfer is read back with `GET /v3/transfers/{id}` and that result decides. A success closes the payout; a failure reverses the ledger debit and returns the money to the tutor's available balance. Both paths are idempotent and lock the payout row, so a replayed delivery cannot pay twice or refund twice. Until this webhook is configured, finance can still close payouts by hand in `/admin/payments/payouts`.
+
 ## Money model
 
 * All amounts are NGN `numeric(12,2)`; arithmetic is done in kobo as `bigint` (`src/lib/money.ts`).
@@ -73,6 +140,34 @@ Dashboard → Settings → Webhooks → URL `https://<your-domain>/api/webhooks/
 * Refunds post negative `refund` rows against commission and earning (proportional to the refund %) and a `refund` cash row when the provider refund completes. Nothing is ever rewritten.
 * Platform **credits** (`credit_entries`) are separate from cash and from tutor earnings; the balance is the sum of `available` entries; redemptions are capped at 50% of a booking (configurable) and reversed automatically if the booking fails.
 * Processing fees are absorbed on the platform side of the commission (configurable policy `payments.refund_fee_policy`).
+
+## Performance
+
+`scripts/bench.ts` measures the hot reads against a realistically sized database
+(5,000 listed tutors, 15,000 published packages, 25,000 users, 60,000 completed bookings,
+30,000 reviews — generated in seconds, see the script header). Measured on local
+PostgreSQL 16:
+
+| Query | median | p95 |
+| --- | --- | --- |
+| Tutor search, no filters | 22 ms | 35 ms |
+| Tutor search, subject + state + format | 26 ms | 33 ms |
+| Tutor search, physical in one LGA | 3 ms | 5 ms |
+| Tutor search sorted by price | 33 ms | 53 ms |
+| Leaderboard, nationwide top 50 | 3 ms | 3 ms |
+| Leaderboard, by state | 3 ms | 5 ms |
+
+Search carries a per-tutor `min(price)` so results can show "from ₦x" and be sorted by it;
+`packages_tutor_price_idx` makes that index-only. Sorting by price is the slowest path
+because the minimum has to be computed for every match before the page is taken — still
+well inside a frame budget at this scale. No caching or read replica is needed yet; add
+one only when a measurement says so, and re-run the benchmark first:
+
+```bash
+createdb tutorlink_load
+DATABASE_URL=postgres://…/tutorlink_load npm run db:migrate && … npm run db:seed
+DATABASE_URL=postgres://…/tutorlink_load npx tsx --require ./scripts/server-only-shim.cjs scripts/bench.ts
+```
 
 ## Business rules you can change without code
 

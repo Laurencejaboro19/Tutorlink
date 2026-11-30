@@ -15,6 +15,20 @@
       "when": 1792655334708,
       "tag": "0001_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796048999549,
+      "tag": "0002_documents_and_email_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796049853292,
+      "tag": "0003_package_price_index",
+      "breakpoints": true
     }
   ]
 }

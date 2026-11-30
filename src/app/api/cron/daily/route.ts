@@ -2,6 +2,7 @@ import { runCronJob } from "@/lib/cron";
 import { platformDay } from "@/lib/time";
 import { autoCompleteSessions, expireHolds } from "@/server/bookings";
 import { expireStaleAttempts } from "@/server/challenges";
+import { flushEmailQueue } from "@/server/email-queue";
 import { ensureOpenCycle } from "@/server/leaderboards";
 import { expireStalePayments } from "@/server/payments";
 import { recomputeAllRanks } from "@/server/ranking";
@@ -17,8 +18,8 @@ export const maxDuration = 300;
  */
 export async function GET(req: Request) {
   return runCronJob(req, "daily", `daily:${platformDay()}`, async () => {
-    const outcome: Record<string, number | string> = {};
-    const steps: [string, () => Promise<number | string>][] = [
+    const outcome: Record<string, number | string | object> = {};
+    const steps: [string, () => Promise<number | string | object>][] = [
       ["expiredHolds", expireHolds],
       ["autoCompletedSessions", autoCompleteSessions],
       ["expiredPayments", () => expireStalePayments()],
@@ -26,6 +27,8 @@ export async function GET(req: Request) {
       ["expiredAttempts", () => expireStaleAttempts()],
       ["cycle", async () => (await ensureOpenCycle()).id],
       ["ranksRecomputed", recomputeAllRanks],
+      // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
+      ["emails", () => flushEmailQueue({ limit: 200 })],
     ];
     for (const [key, fn] of steps) {
       try {

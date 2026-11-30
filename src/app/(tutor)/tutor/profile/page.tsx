@@ -1,20 +1,34 @@
 import Link from "next/link";
+import { DeclaredReference, DocumentRow } from "@/components/document-file";
 import { Alert, Badge, Card, CardHeader, PageHeader, buttonClass } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
+import { blobConfigured } from "@/lib/blob";
+import { listDocuments, parseDocumentRef } from "@/server/documents";
 import { listExams, listSubjects } from "@/server/reference";
 import { getTutorProfile, IDENTITY_DOCUMENT_TYPES, listingRequirements, VERIFICATION } from "@/server/tutor-profile";
-import { IdentityForm, ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton } from "./profile-forms";
+import { IdentityForm, ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton, ReplaceQualificationFileForm } from "./profile-forms";
 
 export const metadata = { title: "Profile & verification" };
 export const dynamic = "force-dynamic";
 
 export default async function TutorProfilePage() {
   const user = await requireTutor();
-  const [{ profile, subjects: mySubjects, examIds, qualifications }, listing, subjects, exams] = await Promise.all([getTutorProfile(user.id), listingRequirements(user.id), listSubjects(), listExams()]);
+  const [{ profile, subjects: mySubjects, examIds, qualifications }, listing, subjects, exams, docs] = await Promise.all([
+    getTutorProfile(user.id),
+    listingRequirements(user.id),
+    listSubjects(),
+    listExams(),
+    listDocuments(user.id),
+  ]);
   const identity = VERIFICATION[profile?.identityStatus ?? "not_submitted"];
   const qualification = VERIFICATION[profile?.qualificationStatus ?? "not_submitted"];
   const levels = Array.from(new Set(mySubjects.flatMap((s) => s.levels)));
   const docType = IDENTITY_DOCUMENT_TYPES.find((d) => d.value === profile?.identityDocumentType)?.label;
+  const docById = new Map(docs.map((d) => [d.id, d]));
+  const identityRef = parseDocumentRef(profile?.identityDocumentRef);
+  const identityDoc = identityRef?.kind === "document" ? docById.get(identityRef.documentId) ?? null : null;
+  const identityDeclared = identityRef?.kind === "text" ? identityRef.text : null;
+  const localStorageNote = blobConfigured() ? null : "Uploads on this deployment are stored on the server's own disk, not in cloud storage. They are still private to you and the verification team.";
 
   return (
     <>
@@ -78,12 +92,18 @@ export default async function TutorProfilePage() {
                 {profile.identityReviewNote}
               </Alert>
             )}
+            {(identityDoc || identityDeclared) && (
+              <div className="mb-4 space-y-3">
+                {identityDoc && <DocumentRow doc={identityDoc} label="Your uploaded document" />}
+                {identityDeclared && <DeclaredReference text={identityDeclared} label="Declared details (no file uploaded)" />}
+              </div>
+            )}
             {profile?.identityStatus === "verified" ? (
               <p className="text-sm text-ink-700">Your identity is verified{docType ? ` (${docType})` : ""}. Thank you.</p>
             ) : profile?.identityStatus === "pending" ? (
               <p className="text-sm text-ink-700">Your {docType ?? "document"} details were submitted and are awaiting review. We will notify you when it is checked.</p>
             ) : (
-              <IdentityForm types={[...IDENTITY_DOCUMENT_TYPES]} />
+              <IdentityForm types={[...IDENTITY_DOCUMENT_TYPES]} hasDocument={!!identityDoc} storageNote={localStorageNote} />
             )}
           </div>
         </Card>
@@ -120,27 +140,40 @@ export default async function TutorProfilePage() {
               <ul className="mb-5 divide-y divide-ink-100">
                 {qualifications.map((q) => {
                   const v = VERIFICATION[q.status];
+                  const ref = parseDocumentRef(q.documentRef);
+                  const file = ref?.kind === "document" ? docById.get(ref.documentId) ?? null : null;
+                  const canReplace = q.status === "pending" || q.status === "needs_info";
                   return (
-                    <li key={q.id} className="flex items-start justify-between gap-3 py-3">
-                      <div className="text-sm">
-                        <p className="font-medium text-ink-900">{q.title}</p>
-                        <p className="text-ink-600">
-                          {q.institution}
-                          {q.yearObtained ? ` · ${q.yearObtained}` : ""}
-                        </p>
-                        {q.documentRef && <p className="text-xs text-ink-500">Document: {q.documentRef}</p>}
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          <Badge tone={v.tone}>{v.label}</Badge>
-                          {q.reviewNote && <span className="text-xs text-ink-500">{q.reviewNote}</span>}
+                    <li key={q.id} className="py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="text-sm">
+                          <p className="font-medium text-ink-900">{q.title}</p>
+                          <p className="text-ink-600">
+                            {q.institution}
+                            {q.yearObtained ? ` · ${q.yearObtained}` : ""}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <Badge tone={v.tone}>{v.label}</Badge>
+                            {q.reviewNote && <span className="text-xs text-ink-500">{q.reviewNote}</span>}
+                          </div>
                         </div>
+                        <RemoveQualificationButton id={q.id} />
                       </div>
-                      <RemoveQualificationButton id={q.id} />
+                      <div className="mt-3 space-y-3">
+                        {file && <DocumentRow doc={file} label="Uploaded file" />}
+                        {ref?.kind === "text" && <DeclaredReference text={ref.text} label="Declared details (no file uploaded)" />}
+                        {canReplace ? (
+                          <ReplaceQualificationFileForm id={q.id} hasFile={!!file} />
+                        ) : !file ? (
+                          <p className="text-xs text-ink-500">No file uploaded. A reviewer may ask you to present the original.</p>
+                        ) : null}
+                      </div>
                     </li>
                   );
                 })}
               </ul>
             )}
-            <QualificationForm />
+            <QualificationForm storageNote={localStorageNote} />
           </div>
         </Card>
       </div>

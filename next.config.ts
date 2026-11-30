@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
     },
   },
   images: { remotePatterns: [] },
+  // Verification documents are uploaded through a server action; the 8 MB document limit
+  // plus multipart overhead has to fit inside the action body limit (default 1 MB).
+  experimental: { serverActions: { bodySizeLimit: "9mb" } },
   async headers() {
     return [
       {

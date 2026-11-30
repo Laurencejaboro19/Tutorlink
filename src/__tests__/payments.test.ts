@@ -15,16 +15,18 @@ vi.mock("@/server/flutterwave", async (importOriginal) => {
     verifyTransaction: vi.fn(),
     verifyByReference: vi.fn(),
     refundTransaction: vi.fn(),
+    fetchTransfer: vi.fn(),
   };
 });
 
-import { FlutterwaveError, refundTransaction, verifyTransaction, type VerifiedTransaction } from "@/server/flutterwave";
+import { FlutterwaveError, fetchTransfer, refundTransaction, verifyTransaction, type ProviderTransfer, type VerifiedTransaction } from "@/server/flutterwave";
 import { applyVerification, handleWebhookEvent } from "@/server/payments";
 import { cancelBooking, createBooking } from "@/server/bookings";
 import { issueCredit, creditBalance } from "@/server/credits";
 import { tutorBalances } from "@/server/ledger";
 import { approveRefund, executeRefund } from "@/server/refunds";
 import { approvePayout, executePayout, markPayoutFailed, requestPayout, saveBankAccount } from "@/server/payouts";
+import { applyTransferEvent } from "@/server/payments";
 import { expireSubscriptions, startPaidSubscription } from "@/server/subscriptions";
 import { POST as webhookPost } from "@/app/api/webhooks/flutterwave/route";
 
@@ -73,6 +75,7 @@ beforeEach(async () => {
   await truncateAll();
   vi.mocked(verifyTransaction).mockReset();
   vi.mocked(refundTransaction).mockReset();
+  vi.mocked(fetchTransfer).mockReset();
 });
 
 /* ---------------- verification ---------------- */
@@ -332,5 +335,88 @@ describe("payouts", () => {
     expect(reversal?.amountNgn).toBe("5000.00");
     expect((await tutorBalances(tutor.id)).available).toBe("7000.00");
     expect(toKobo((await db.query.payouts.findFirst({ where: eq(payouts.id, p.id) }))!.amountNgn)).toBe(500000n);
+  });
+
+  async function approvedPayout() {
+    const admin = await createUser({ adminRole: "finance" });
+    const { tutor } = await bookAndPay();
+    await saveBankAccount(tutor.id, { bankCode: "058", accountNumber: "0123456789", accountName: "Test Tutor" });
+    const p = await requestPayout(tutor.id, "5000");
+    await approvePayout(admin.id, p.id);
+    return { admin, tutor, payout: p };
+  }
+
+  const transfer = (over: Partial<ProviderTransfer> & { reference: string }): ProviderTransfer => ({
+    id: 99001,
+    status: "SUCCESSFUL",
+    amount: 5000,
+    currency: "NGN",
+    ...over,
+  });
+
+  it("completes a payout from a transfer.completed webhook, re-reading the transfer rather than trusting the body", async () => {
+    const { tutor, payout } = await approvedPayout();
+    // The body claims FAILED; the provider says SUCCESSFUL. The provider wins.
+    vi.mocked(fetchTransfer).mockResolvedValue(transfer({ reference: payout.reference, status: "SUCCESSFUL" }));
+    const outcome = await applyTransferEvent({ id: 99001, reference: payout.reference, status: "FAILED" });
+
+    expect(outcome).toBe("payout_completed");
+    expect(fetchTransfer).toHaveBeenCalledWith(99001);
+    const after = await db.query.payouts.findFirst({ where: eq(payouts.id, payout.id) });
+    expect(after?.status).toBe("completed");
+    // Completing does not move money again: the debit was posted at approval.
+    expect(await db.select().from(ledgerEntries).where(eq(ledgerEntries.payoutId, payout.id))).toHaveLength(1);
+    expect((await tutorBalances(tutor.id)).available).toBe("2000.00");
+  });
+
+  it("fails a payout from the same event when the provider reports FAILED, returning the money once", async () => {
+    const { tutor, payout } = await approvedPayout();
+    vi.mocked(fetchTransfer).mockResolvedValue(transfer({ reference: payout.reference, status: "FAILED", complete_message: "DISBURSE FAILED: account closed" }));
+
+    expect(await applyTransferEvent({ id: 99001, reference: payout.reference, status: "FAILED" })).toBe("payout_failed");
+    const after = await db.query.payouts.findFirst({ where: eq(payouts.id, payout.id) });
+    expect(after?.status).toBe("failed");
+    expect(after?.failureReason).toMatch(/account closed/);
+    expect((await tutorBalances(tutor.id)).available).toBe("7000.00");
+
+    // A replayed delivery is a no-op: no second reversal, balance unchanged.
+    expect(await applyTransferEvent({ id: 99001, reference: payout.reference, status: "FAILED" })).toBe("already_failed");
+    expect(await db.select().from(ledgerEntries).where(eq(ledgerEntries.payoutId, payout.id))).toHaveLength(2);
+    expect((await tutorBalances(tutor.id)).available).toBe("7000.00");
+  });
+
+  it("leaves the payout alone for a pending transfer, an unknown reference, or a provider that cannot be reached", async () => {
+    const { payout } = await approvedPayout();
+
+    vi.mocked(fetchTransfer).mockResolvedValue(transfer({ reference: payout.reference, status: "PENDING" }));
+    expect(await applyTransferEvent({ id: 99001, reference: payout.reference, status: "PENDING" })).toBe("pending_pending");
+
+    expect(await applyTransferEvent({ id: 7, reference: "TL-PO-DOES-NOT-EXIST", status: "SUCCESSFUL" })).toBe("unknown_reference");
+    expect(await applyTransferEvent({ id: 7, status: "SUCCESSFUL" })).toBe("ignored");
+
+    vi.mocked(fetchTransfer).mockRejectedValue(new FlutterwaveError("provider down", 503));
+    expect(await applyTransferEvent({ id: 99001, reference: payout.reference, status: "SUCCESSFUL" })).toBe("verification_failed");
+
+    expect((await db.query.payouts.findFirst({ where: eq(payouts.id, payout.id) }))?.status).toBe("approved");
+  });
+
+  it("routes a signed transfer webhook through to the payout and records the event once", async () => {
+    const { payout } = await approvedPayout();
+    vi.mocked(fetchTransfer).mockResolvedValue(transfer({ reference: payout.reference, status: "SUCCESSFUL" }));
+    const body = { event: "transfer.completed", data: { id: 99001, reference: payout.reference, status: "SUCCESSFUL" } };
+    const send = () =>
+      webhookPost(
+        new Request("http://localhost/api/webhooks/flutterwave", {
+          method: "POST",
+          headers: { "verif-hash": process.env.FLUTTERWAVE_WEBHOOK_HASH!, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    expect(await (await send()).json()).toMatchObject({ ok: true, outcome: "payout_completed" });
+    expect((await db.query.payouts.findFirst({ where: eq(payouts.id, payout.id) }))?.status).toBe("completed");
+    // Same delivery again: deduplicated by the webhook_events unique key.
+    expect(await (await send()).json()).toMatchObject({ outcome: "duplicate" });
+    expect(vi.mocked(fetchTransfer).mock.calls).toHaveLength(1);
   });
 });

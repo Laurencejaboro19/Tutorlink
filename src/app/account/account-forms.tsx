@@ -2,19 +2,24 @@
 
 import { ActionForm, FieldError } from "@/components/action-form";
 import { LocationPicker } from "@/components/location-picker";
-import { Card, CardHeader, Field, Input } from "@/components/ui";
+import { Card, CardHeader, Checkbox, Field, Input } from "@/components/ui";
+import { CATEGORIES, type CategoryKey } from "@/lib/notification-prefs";
 import { changePasswordAction, deleteAccountAction } from "@/server/auth-actions";
-import { updateContactAction } from "@/server/account-actions";
+import { updateContactAction, updateEmailPrefsAction } from "@/server/account-actions";
 import { setLocationAction, setRoleAction } from "@/server/onboarding-actions";
 
 export function AccountForms({
   states,
   user,
   locationText,
+  emailPrefs,
+  emailConfigured,
 }: {
   states: { id: number; name: string }[];
   user: { displayName: string | null; phone: string | null; stateId: number | null; lgaId: number | null; cityId: number | null; isStudent: boolean; isTutor: boolean };
   locationText: string;
+  emailPrefs: Record<CategoryKey, boolean>;
+  emailConfigured: boolean;
 }) {
   return (
     <>
@@ -35,6 +40,32 @@ export function AccountForms({
         <CardHeader title="Location" description={locationText ? `Currently: ${locationText}` : "Not set"} />
         <ActionForm action={setLocationAction} className="px-5 pb-5" submitLabel="Update location" successMessage="Location updated.">
           <LocationPicker states={states} initial={user} />
+        </ActionForm>
+      </Card>
+      <Card id="notifications">
+        <CardHeader
+          title="Notification emails"
+          description="Every notification always appears in the app. Choose which ones are also emailed to you."
+        />
+        <ActionForm action={updateEmailPrefsAction} className="space-y-4 px-5 pb-5" submitLabel="Save preferences" successMessage="Email preferences saved.">
+          {CATEGORIES.map((c) => (
+            <Checkbox
+              key={c.key}
+              name={c.key}
+              defaultChecked={emailPrefs[c.key]}
+              label={
+                <span className="block">
+                  <span className="font-medium text-ink-900">{c.label}</span>
+                  <span className="mt-0.5 block text-xs text-ink-500">{c.description}</span>
+                </span>
+              }
+            />
+          ))}
+          <p className="text-xs text-ink-500">
+            {emailConfigured
+              ? "Email delivery is configured on this deployment. Messages are sent a few minutes after the event."
+              : "Email delivery is not configured on this deployment yet, so these messages stay in the app only. Your choices are saved and apply as soon as an email provider is set up."}
+          </p>
         </ActionForm>
       </Card>
       {(!user.isStudent || !user.isTutor) && (

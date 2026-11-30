@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeclaredReference, DocumentRow } from "@/components/document-file";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { getTutorDetail } from "@/server/admin";
+import { listDocuments, parseDocumentRef } from "@/server/documents";
+import { IDENTITY_DOCUMENT_TYPES } from "@/server/tutor-profile";
 import { humanize } from "../../_components/labels";
 import { AuditTrail, DL, StatusBadge, When } from "../../_components/table";
 import { ForceUnlistForm, IdentityReviewForm, QualificationReviewForm } from "./tutor-actions";
@@ -16,6 +19,10 @@ export default async function AdminTutorDetailPage({ params }: PageProps<"/admin
   if (!d) notFound();
   const canReview = viewer.adminRole === "super" || viewer.adminRole === "moderator";
   const { profile: p, user: u } = d;
+  // Only moderators and super admins may see the evidence itself (and the route re-checks).
+  const docById = new Map((canReview ? await listDocuments(u.id) : []).map((doc) => [doc.id, doc] as const));
+  const identityRef = canReview ? parseDocumentRef(p.identityDocumentRef) : null;
+  const identityDoc = identityRef?.kind === "document" ? docById.get(identityRef.documentId) ?? null : null;
   return (
     <>
       <PageHeader
@@ -33,7 +40,7 @@ export default async function AdminTutorDetailPage({ params }: PageProps<"/admin
           </div>
         }
       />
-      {!canReview && <Alert tone="info" className="mb-4">Finance admins can view verification status but decisions are made by moderators or super admins. Identity document references are hidden.</Alert>}
+      {!canReview && <Alert tone="info" className="mb-4">Finance admins can view verification status but decisions are made by moderators or super admins. Identity and qualification documents are hidden.</Alert>}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
@@ -61,11 +68,16 @@ export default async function AdminTutorDetailPage({ params }: PageProps<"/admin
             <div className="px-5 pb-5">
               <DL
                 items={[
-                  { label: "Document type", value: canReview ? p.identityDocumentType : "Hidden" },
-                  { label: "Document reference", value: canReview ? (p.identityDocumentRef ? <code className="break-all text-xs">{p.identityDocumentRef}</code> : null) : "Hidden" },
+                  { label: "Document type", value: canReview ? IDENTITY_DOCUMENT_TYPES.find((t) => t.value === p.identityDocumentType)?.label ?? humanize(p.identityDocumentType) : "Hidden" },
+                  { label: "Evidence", value: canReview ? (identityDoc ? "Uploaded file" : identityRef?.kind === "text" ? "Declared only" : null) : "Hidden" },
                   { label: "Last review note", value: p.identityReviewNote },
                 ]}
               />
+              {canReview && (identityDoc || identityRef?.kind === "text") && (
+                <div className="mt-4">
+                  {identityDoc ? <DocumentRow doc={identityDoc} newTab /> : identityRef?.kind === "text" ? <DeclaredReference text={identityRef.text} /> : null}
+                </div>
+              )}
               {canReview && p.identityStatus !== "not_submitted" && (
                 <div className="mt-5 border-t border-ink-100 pt-5">
                   <IdentityReviewForm tutorId={u.id} current={p.identityStatus} />
@@ -81,27 +93,35 @@ export default async function AdminTutorDetailPage({ params }: PageProps<"/admin
               <p className="px-5 pb-5 text-sm text-ink-500">No qualifications submitted.</p>
             ) : (
               <ul className="divide-y divide-ink-100">
-                {d.qualifications.map((q) => (
-                  <li key={q.id} className="px-5 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-ink-900">{q.title}</p>
-                        <p className="text-sm text-ink-600">
-                          {q.institution}
-                          {q.yearObtained ? ` · ${q.yearObtained}` : ""}
-                        </p>
-                        {canReview && q.documentRef && <p className="mt-1 break-all text-xs text-ink-500">Document: {q.documentRef}</p>}
-                        {q.reviewNote && <p className="mt-1 text-xs text-ink-500">Note: {q.reviewNote}</p>}
+                {d.qualifications.map((q) => {
+                  const ref = canReview ? parseDocumentRef(q.documentRef) : null;
+                  const file = ref?.kind === "document" ? docById.get(ref.documentId) ?? null : null;
+                  return (
+                    <li key={q.id} className="px-5 py-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-ink-900">{q.title}</p>
+                          <p className="text-sm text-ink-600">
+                            {q.institution}
+                            {q.yearObtained ? ` · ${q.yearObtained}` : ""}
+                          </p>
+                          {q.reviewNote && <p className="mt-1 text-xs text-ink-500">Note: {q.reviewNote}</p>}
+                        </div>
+                        <StatusBadge status={q.status} />
                       </div>
-                      <StatusBadge status={q.status} />
-                    </div>
-                    {canReview && (
-                      <div className="mt-3">
-                        <QualificationReviewForm qualificationId={q.id} current={q.status} />
-                      </div>
-                    )}
-                  </li>
-                ))}
+                      {canReview && (
+                        <div className="mt-3">
+                          {file ? <DocumentRow doc={file} newTab /> : ref?.kind === "text" ? <DeclaredReference text={ref.text} /> : <p className="text-xs text-ink-500">No file uploaded.</p>}
+                        </div>
+                      )}
+                      {canReview && (
+                        <div className="mt-3">
+                          <QualificationReviewForm qualificationId={q.id} current={q.status} />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>

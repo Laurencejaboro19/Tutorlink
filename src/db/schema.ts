@@ -161,6 +161,7 @@ export const payoutStatusEnum = pgEnum("payout_status", [
 ]);
 export const reportStatusEnum = pgEnum("report_status", ["open", "investigating", "resolved", "dismissed"]);
 export const notificationDeliveryEnum = pgEnum("notification_delivery", ["in_app", "email"]);
+export const emailStatusEnum = pgEnum("email_status", ["queued", "sent", "failed", "skipped"]);
 
 /* ------------------------------------------------------------------ */
 /* Identity                                                            */
@@ -187,6 +188,9 @@ export const users = pgTable(
     lgaId: integer("lga_id").references(() => lgas.id),
     cityId: integer("city_id").references(() => cities.id),
     timezone: varchar("timezone", { length: 64 }).notNull().default("Africa/Lagos"),
+    // Which notification categories also go out by email. See lib/notification-prefs.ts
+    // for the categories and defaults; an absent key means "use the default".
+    emailPrefs: jsonb("email_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
     referredByUserId: uuid("referred_by_user_id"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -422,6 +426,9 @@ export const packages = pgTable(
   (t) => [
     index("packages_tutor_idx").on(t.tutorId, t.status),
     index("packages_search_idx").on(t.status, t.subjectId, t.level, t.format, t.priceNgn),
+    // Search shows a "from ₦x" per tutor and can sort by it, which is a min() per
+    // candidate row; this lets that run index-only. Measured with scripts/bench.ts.
+    index("packages_tutor_price_idx").on(t.tutorId, t.status, t.priceNgn),
   ],
 );
 
@@ -934,6 +941,33 @@ export const tutorRewards = pgTable(
 /* Notifications, reports, audit, settings                             */
 /* ------------------------------------------------------------------ */
 
+export const documentKindEnum = pgEnum("document_kind", ["identity", "qualification"]);
+
+/**
+ * Private uploads (identity and qualification evidence). The bytes live in blob
+ * storage; only the key is stored here, and the key is never exposed to the client.
+ * Files are served through /api/documents/[id], which re-checks who is asking.
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: documentKindEnum("kind").notNull(),
+    storageKey: text("storage_key").notNull(),
+    downloadUrl: text("download_url"),
+    originalName: varchar("original_name", { length: 200 }).notNull(),
+    contentType: varchar("content_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    checksumSha256: varchar("checksum_sha256", { length: 64 }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("documents_owner_idx").on(t.ownerId, t.kind)],
+);
+
 export const notifications = pgTable(
   "notifications",
   {
@@ -949,9 +983,19 @@ export const notifications = pgTable(
     delivery: notificationDeliveryEnum("delivery").notNull().default("in_app"),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     readAt: timestamp("read_at", { withTimezone: true }),
+    // Email fan-out (see lib/notify.ts). emailStatus stays null for in-app-only events.
+    emailStatus: emailStatusEnum("email_status"),
+    emailQueuedAt: timestamp("email_queued_at", { withTimezone: true }),
+    emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
+    emailAttempts: smallint("email_attempts").notNull().default(0),
+    emailError: text("email_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("notifications_dedupe_uq").on(t.dedupeKey), index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
+  (t) => [
+    uniqueIndex("notifications_dedupe_uq").on(t.dedupeKey),
+    index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt),
+    index("notifications_email_queue_idx").on(t.emailStatus, t.emailQueuedAt),
+  ],
 );
 
 export const reports = pgTable("reports", {

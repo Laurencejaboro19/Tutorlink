@@ -1,0 +1,1 @@
+CREATE INDEX "packages_tutor_price_idx" ON "packages" USING btree ("tutor_id","status","price_ngn");

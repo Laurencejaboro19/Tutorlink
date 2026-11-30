@@ -3,6 +3,7 @@ import { Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { bookingsPerDay, overviewStats, recentAudit } from "@/server/admin";
+import { emailDeliveryStats } from "@/server/email-queue";
 import { humanize } from "./_components/labels";
 import { AuditTrail, StatusBadge } from "./_components/table";
 
@@ -56,7 +57,7 @@ function BookingsChart({ data }: { data: { day: string; n: number }[] }) {
 
 export default async function AdminOverviewPage() {
   await requireAdmin();
-  const [s, perDay, trail] = await Promise.all([overviewStats(), bookingsPerDay(14), recentAudit(10)]);
+  const [s, perDay, trail, email] = await Promise.all([overviewStats(), bookingsPerDay(14), recentAudit(10), emailDeliveryStats(7)]);
   const queue: { label: string; n: number; href: string }[] = [
     { label: "Identity reviews", n: s.tutors.identityPending, href: "/admin/tutors" },
     { label: "Qualification reviews", n: s.tutors.qualificationPending, href: "/admin/tutors" },
@@ -142,6 +143,35 @@ export default async function AdminOverviewPage() {
           )}
         </Card>
       </div>
+
+      <Card className="mt-6">
+        <CardHeader
+          title="Notification email delivery"
+          description={`Notifications created in the last ${email.days} days, by email state`}
+        />
+        <div className="px-5 pb-5">
+          <ul className="flex flex-wrap gap-2">
+            {(
+              [
+                { label: "Queued", n: email.queued },
+                { label: "Sent", n: email.sent },
+                { label: "Failed", n: email.failed },
+                { label: "Skipped", n: email.skipped },
+              ] as const
+            ).map((row) => (
+              <li key={row.label} className="flex items-center gap-2 rounded-full border border-ink-100 px-3 py-1 text-sm">
+                <span className="text-ink-700">{row.label}</span>
+                <span className="font-semibold tabular-nums">{row.n}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-ink-500">
+            {email.providerConfigured
+              ? "An email provider is configured. Queued rows are sent by /api/cron/email."
+              : "No email provider is configured, so queued notifications are marked skipped instead of being sent. Skipped also covers categories a user turned off and unverified addresses."}
+          </p>
+        </div>
+      </Card>
 
       <Card className="mt-6">
         <CardHeader

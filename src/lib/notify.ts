@@ -1,18 +1,50 @@
 import "server-only";
+import { eq } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { notifications } from "@/db/schema";
+import { notifications, users } from "@/db/schema";
+import { categoryForType, emailEnabledFor } from "./notification-prefs";
 
 /**
  * In-app notification. dedupeKey makes retries/webhook replays safe.
- * Email/SMS fan-out is intentionally not claimed here; see lib/email.ts.
+ *
+ * It also decides whether the row joins the email queue, but it never sends: the caller
+ * is usually inside `db.transaction` around a booking or a payment, and an SMTP
+ * round-trip there would hold a database transaction open on the network. The row is
+ * marked `queued` (with `emailQueuedAt`) and `flushEmailQueue()` in
+ * `src/server/email-queue.ts` does the sending out of band. Anything we will not email —
+ * an uncategorised type, a category the user switched off, an address we have not
+ * verified, a closed account — is marked `skipped` with the reason, so "no email" is
+ * always explained rather than silent.
  */
 export async function notify(
   n: { userId: string; type: string; title: string; body: string; href?: string; dedupeKey?: string },
   tx?: Tx,
 ) {
   const exec = tx ?? db;
+  const email = await decideEmail(exec, n.userId, n.type);
   await exec
     .insert(notifications)
-    .values({ ...n, delivery: "in_app", deliveredAt: new Date() })
+    .values({
+      ...n,
+      delivery: "in_app",
+      deliveredAt: new Date(),
+      emailStatus: email.status,
+      emailQueuedAt: email.status === "queued" ? new Date() : null,
+      emailError: email.reason ?? null,
+    })
     .onConflictDoNothing({ target: notifications.dedupeKey });
+}
+
+async function decideEmail(exec: Tx | typeof db, userId: string, type: string): Promise<{ status: "queued" | "skipped"; reason?: string }> {
+  if (!categoryForType(type)) return { status: "skipped", reason: "Notification type is in-app only." };
+  const [recipient] = await exec
+    .select({ emailPrefs: users.emailPrefs, emailVerifiedAt: users.emailVerifiedAt, deletedAt: users.deletedAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!recipient) return { status: "skipped", reason: "Recipient not found." };
+  if (recipient.deletedAt) return { status: "skipped", reason: "Recipient account was deleted." };
+  if (!recipient.emailVerifiedAt) return { status: "skipped", reason: "Email address is not verified." };
+  if (!emailEnabledFor(recipient, type)) return { status: "skipped", reason: "Recipient turned this category off." };
+  return { status: "queued" };
 }

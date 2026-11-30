@@ -6,3 +6,5 @@ Disallow: /tutor/
 Disallow: /account
 Disallow: /onboarding
 Disallow: /api/
+
+Sitemap: https://tutorlink-kappa.vercel.app/sitemap.xml

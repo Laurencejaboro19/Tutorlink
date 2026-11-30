@@ -11,6 +11,7 @@ import { afterAll, beforeAll } from "vitest";
 const NON_REFERENCE_TABLES = [
   "audit_logs",
   "notifications",
+  "documents",
   "reports",
   "rate_limits",
   "cron_runs",

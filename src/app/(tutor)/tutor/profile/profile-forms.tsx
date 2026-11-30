@@ -2,7 +2,31 @@
 
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
-import { addQualificationAction, removeQualificationAction, setListedAction, submitIdentityAction, updateTutorProfileAction } from "@/server/tutor-profile-actions";
+import { DOCUMENT_ACCEPT, DOCUMENT_UPLOAD_HELP } from "@/lib/document-types";
+import {
+  addQualificationAction,
+  removeQualificationAction,
+  replaceQualificationDocumentAction,
+  setListedAction,
+  submitIdentityAction,
+  updateTutorProfileAction,
+} from "@/server/tutor-profile-actions";
+
+/** The single file input used by every verification form. 44px tall, labelled, same rules as the server. */
+function DocumentField({ label, help, id = "document" }: { label: string; help?: string; id?: string }) {
+  return (
+    <Field label={label} name={id} help={help ?? DOCUMENT_UPLOAD_HELP}>
+      <input
+        id={id}
+        name="document"
+        type="file"
+        accept={DOCUMENT_ACCEPT}
+        className="block w-full min-h-[44px] cursor-pointer rounded-[var(--radius-md)] border border-ink-200 bg-white px-3 py-2 text-sm text-ink-700 file:mr-3 file:min-h-[32px] file:rounded-[var(--radius-sm)] file:border-0 file:bg-ink-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink-700"
+      />
+      <FieldError name="document" />
+    </Field>
+  );
+}
 
 const LEVELS = [
   { value: "primary", label: "Primary" },
@@ -85,7 +109,7 @@ export function ProfileForm({
   );
 }
 
-export function QualificationForm() {
+export function QualificationForm({ storageNote }: { storageNote?: string | null }) {
   const year = new Date().getFullYear();
   return (
     <ActionForm action={addQualificationAction} submitLabel="Add qualification" submitVariant="outline" resetOnSuccess className="grid gap-4 sm:grid-cols-2">
@@ -101,10 +125,24 @@ export function QualificationForm() {
         <Input id="yearObtained" name="yearObtained" type="number" min={1950} max={year} inputMode="numeric" />
         <FieldError name="yearObtained" />
       </Field>
-      <Field label="Document reference" name="documentRef" help="Describe the document you will present (e.g. “Certificate no. 12345, original available”). File upload is not configured yet; an admin may ask you to present it.">
-        <Input id="documentRef" name="documentRef" maxLength={300} />
-        <FieldError name="documentRef" />
-      </Field>
+      <div className="sm:col-span-2">
+        <DocumentField label="Certificate or licence file" help={`Upload a scan or clear photo. ${DOCUMENT_UPLOAD_HELP} Optional, but a file is reviewed much faster than a promise to present the original.`} id="qualification-document" />
+        {storageNote && <p className="tl-help mt-1">{storageNote}</p>}
+      </div>
+    </ActionForm>
+  );
+}
+
+export function ReplaceQualificationFileForm({ id, hasFile }: { id: string; hasFile: boolean }) {
+  return (
+    <ActionForm action={replaceQualificationDocumentAction} hideSubmit className="rounded-[var(--radius-md)] bg-ink-50 p-3">
+      <input type="hidden" name="id" value={id} />
+      <DocumentField label={hasFile ? "Replace the file" : "Upload a file"} id={`qual-file-${id}`} />
+      <div className="mt-3">
+        <SubmitButton variant="outline" size="md">
+          {hasFile ? "Replace file" : "Upload file"}
+        </SubmitButton>
+      </div>
     </ActionForm>
   );
 }
@@ -120,7 +158,7 @@ export function RemoveQualificationButton({ id }: { id: string }) {
   );
 }
 
-export function IdentityForm({ types }: { types: { value: string; label: string }[] }) {
+export function IdentityForm({ types, hasDocument, storageNote }: { types: { value: string; label: string }[]; hasDocument?: boolean; storageNote?: string | null }) {
   return (
     <ActionForm action={submitIdentityAction} submitLabel="Submit for review" className="space-y-4">
       <Field label="Document type" name="documentType" required>
@@ -134,10 +172,15 @@ export function IdentityForm({ types }: { types: { value: string; label: string 
         </Select>
         <FieldError name="documentType" />
       </Field>
-      <Field label="Document number" name="documentNumber" required help="Stored privately and shown only to verification admins. Never displayed on your public profile. File upload is not configured; an admin may contact you to present the document.">
+      <Field label="Document number" name="documentNumber" required help="Stored privately and shown only to verification admins. Never displayed on your public profile.">
         <Input id="documentNumber" name="documentNumber" required minLength={6} maxLength={40} autoComplete="off" />
         <FieldError name="documentNumber" />
       </Field>
+      <DocumentField
+        label={hasDocument ? "Replace your document file" : "Document file"}
+        help={`Upload a scan or clear photo of the document. ${DOCUMENT_UPLOAD_HELP}${hasDocument ? " The file above is replaced and review restarts." : " Optional, but review is far faster with a file."}`}
+      />
+      {storageNote && <p className="tl-help -mt-2">{storageNote}</p>}
       <Checkbox name="consent" value="1" label="I confirm these details are mine and accurate. Submitting false details leads to account suspension." />
       <FieldError name="consent" />
     </ActionForm>

@@ -141,6 +141,29 @@ export async function initiateTransfer(input: { bankCode: string; accountNumber:
   return res.data;
 }
 
+export type ProviderTransfer = {
+  id: number;
+  reference: string;
+  status: string; // "NEW" | "PENDING" | "SUCCESSFUL" | "FAILED"
+  amount: number;
+  fee?: number;
+  currency: string;
+  complete_message?: string;
+  account_number?: string;
+  bank_code?: string;
+  created_at?: string;
+};
+
+/**
+ * Read one transfer back from the provider. Transfer webhooks arrive as
+ * `transfer.completed` for both outcomes, so the body is never trusted for the
+ * outcome: we re-read the transfer here exactly as charges are re-verified.
+ */
+export async function fetchTransfer(id: string | number): Promise<ProviderTransfer> {
+  const res = await call<{ data: ProviderTransfer }>(`/transfers/${encodeURIComponent(String(id))}`);
+  return res.data;
+}
+
 export function webhookHashValid(headerValue: string | null) {
   const expected = process.env.FLUTTERWAVE_WEBHOOK_HASH;
   if (!expected || !headerValue) return false;
