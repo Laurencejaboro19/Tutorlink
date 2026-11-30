@@ -11,7 +11,7 @@ export function HomeSearch({ states, subjects }: { states: { id: number; name: s
   const [format, setFormat] = useState("any");
   return (
     <form
-      className="tl-card grid gap-2 p-2 sm:grid-cols-[1fr_1fr_auto_auto]"
+      className="tl-card grid grid-cols-1 gap-2 p-2 sm:grid-cols-[1fr_1fr_auto_auto]"
       onSubmit={(e) => {
         e.preventDefault();
         const q = new URLSearchParams();

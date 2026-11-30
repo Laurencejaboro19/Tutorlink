@@ -233,7 +233,7 @@ export function ChallengeForm({
                   </Button>
                 </div>
               </fieldset>
-              <div className="mt-4 grid gap-4 sm:grid-cols-[120px_1fr]">
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-[120px_1fr]">
                 <Field label="Points" name={`${baseId}-q${i}-points`} required help="1–50">
                   <Input id={`${baseId}-q${i}-points`} type="number" inputMode="numeric" min={1} max={50} value={q.points} onChange={(e) => update(i, { points: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })} required />
                 </Field>

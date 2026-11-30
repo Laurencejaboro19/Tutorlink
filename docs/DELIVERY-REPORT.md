@@ -1,4 +1,4 @@
-# TutorLink — delivery report (milestone 1, October 2026)
+# TutorLink — delivery report (milestone 2, November 2026)
 
 ## 1. Architecture and technologies
 
@@ -32,7 +32,7 @@ Register → verify email → location → role → profile → workspace · tut
 
 ## 5. Automated tests (actual results)
 
-`npm test` → **5 files, 55 tests, all passing** (bookings 11, search 5, payments 11, growth 16, admin 12). They run against `tutorlink_test` on PostgreSQL 16 and cover: role permissions and cross-user access, both-role accounts, location/subject/format filtering and pagination, free/premium/premium+ commission (3000/2000/1000 on ₦10,000), duplicate and concurrent booking prevention (EXCLUDE constraint), cancellation quotes, completion rules, review-once, payment verification success/failure/amount mismatch, duplicate and invalid webhooks (401), subscription activation/expiry, refunds success/failure, payout gating, referral milestones (once only, self/flagged rejected, five-session milestone), answer validation and scoring, hidden answer keys, duplicate submissions, attempt limits, tie-breaking, idempotent finalization, cash-vs-credit classification, budget cap, duplicate reward prevention, promotional subscription duration, settings persistence, admin role enforcement.
+`npm test` → **7 files, 94 tests, all passing** (bookings 11, search 5, payments 15, growth 16, admin 12, documents 18, notifications 17). They run against `tutorlink_test` on PostgreSQL 16 and cover: role permissions and cross-user access, both-role accounts, location/subject/format filtering and pagination, free/premium/premium+ commission (3000/2000/1000 on ₦10,000), duplicate and concurrent booking prevention (EXCLUDE constraint), cancellation quotes, completion rules, review-once, payment verification success/failure/amount mismatch, duplicate and invalid webhooks (401), subscription activation/expiry, refunds success/failure, payout gating, referral milestones (once only, self/flagged rejected, five-session milestone), answer validation and scoring, hidden answer keys, duplicate submissions, attempt limits, tie-breaking, idempotent finalization, cash-vs-credit classification, budget cap, duplicate reward prevention, promotional subscription duration, settings persistence, admin role enforcement.
 
 `npm run typecheck`, `npm run lint` (`--max-warnings=0`) and `npm run build` are clean.
 
@@ -62,13 +62,25 @@ Run: `npm install && npm run db:migrate && npm run db:seed && npm run dev`. Test
 
 ## 11. Remaining work before production launch
 
-1. Flutterwave sandbox end-to-end run on the deployed URL (checkout, callback, webhook, refund).
-2. Product-owner sign-off on configurable policies (cancellation windows and refund %, credit cap, reward budget/eligibility, tutor-reward thresholds, free-plan package limit) via `/admin/settings`.
-3. File uploads for identity/qualification documents (currently reference text; needs an object store such as Vercel Blob or S3 with private access).
-4. Transfer webhooks (`transfer.completed/failed`) to auto-close payouts; today finance marks them completed/failed.
-5. Email/SMS notification fan-out for the most important events once a provider is configured.
-6. Legal review of Terms/Privacy for NDPA; safeguarding policy for sessions involving minors.
-7. Load test search and leaderboard queries with realistic data; add read replicas/caching only if needed.
+Items 3, 4, 5 and 7 of the October list are now done (document uploads, transfer
+webhooks, email fan-out, load testing). What is left needs credentials, a person, or a
+lawyer — not more code:
+
+1. **Flutterwave sandbox end-to-end run** on the deployed URL (checkout, callback,
+   webhook, refund). Needs `FLUTTERWAVE_SECRET_KEY` / `FLUTTERWAVE_PUBLIC_KEY`.
+2. **Blob storage token.** `BLOB_READ_WRITE_TOKEN` must be set before tutors upload
+   anything in production; without it uploads fall back to local disk, which does not
+   survive a redeploy.
+3. **An email provider.** SMTP (a Gmail App Password works) or `RESEND_API_KEY`. Until
+   one is set the queue marks messages `skipped`, never `sent` — nothing is silently lost
+   and nothing false is claimed.
+4. **Product-owner sign-off on configurable policies** (cancellation windows and refund
+   %, credit cap, reward budget and eligibility, tutor-reward thresholds, free-plan
+   package limit) via `/admin/settings`.
+5. **Legal review** of Terms and Privacy for the NDPA, plus a safeguarding policy for
+   sessions involving minors.
+6. **Cron frequency.** The Hobby plan allows one run a day. On Pro, change
+   `/api/cron/email` to `*/5 * * * *` so notification emails leave within minutes.
 
 ## 12. Exact next steps
 
@@ -76,6 +88,33 @@ Run: `npm install && npm run db:migrate && npm run db:seed && npm run dev`. Test
 2. Register the admin account (`ADMIN_BOOTSTRAP_EMAIL`), create a tutor account, run through the booking flow with Flutterwave test keys.
 3. Configure the Flutterwave webhook URL and secret hash; confirm a `charge.completed` event is stored in `webhook_events` with outcome `successful`.
 4. Review `/admin/settings` and plan rows; then invite real tutors.
+
+## 13. Added in milestone 2 (November 2026)
+
+* **Next.js 16.4.2 → 16.4.6.** Seven advisories were open against the deployed version,
+  and the newer CLI exits non-zero on them, which would have failed the next deploy.
+  `npm audit --omit=dev` is clean.
+* **Document uploads.** Identity and qualification evidence is uploaded rather than
+  described: `documents` table, a storage adapter (Vercel Blob, local disk in dev), and
+  `/api/documents/[id]` which streams bytes only to the owner or a super/moderator admin
+  — finance cannot see identity documents, and an admin viewing someone else's document
+  writes an audit row. No blob URL ever reaches a client.
+* **Payout transfer webhooks.** `transfer.completed` carries both outcomes, so the
+  transfer is read back from the provider and that result decides; success closes the
+  payout, failure reverses the ledger debit. Idempotent and row-locked.
+* **Notification emails.** Five preference categories, a per-notification queue written
+  inside the caller's transaction, and a worker that claims rows with `FOR UPDATE SKIP
+  LOCKED` and backs off over four attempts. With no provider configured rows become
+  `skipped`, not `failed`.
+* **Performance.** Benchmarked at 5,000 listed tutors / 15,000 packages / 60,000
+  bookings: worst path is search sorted by price at 53 ms p95, leaderboards 3–5 ms.
+  `packages_tutor_price_idx` cut the price sort's median from 46 ms to 33 ms.
+  `scripts/bench.ts` keeps the numbers reproducible.
+* **Mobile layout fixes found by an automated journey crawl.** Ten grids defined columns
+  only at a breakpoint, so the implicit `auto` column sized to content and cards could
+  not shrink on a phone; `CardHeader` could not shrink its text column; long setting keys
+  did not wrap. Every page across all three roles is now clean at 390 px and 1280 px.
+* **`/sitemap.xml`** for public pages, subject searches and listed tutor profiles.
 
 ### Status matrix
 
@@ -93,3 +132,6 @@ Run: `npm install && npm run db:migrate && npm run db:seed && npm run dev`. Test
 | Leaderboards & rewards | ✔ | ✔ | after finance process for cash |
 | Admin console & audit | ✔ | ✔ | ✔ |
 | Cron jobs | ✔ | manual | ✔ on Vercel |
+| Document uploads (identity / qualifications) | ✔ | ✔ | needs `BLOB_READ_WRITE_TOKEN` |
+| Payout transfer webhooks | ✔ | ✔ | after the sandbox run |
+| Notification emails | ✔ | ✔ | needs SMTP or Resend |

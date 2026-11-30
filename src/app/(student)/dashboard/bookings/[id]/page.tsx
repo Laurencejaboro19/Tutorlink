@@ -55,7 +55,7 @@ export default async function StudentBookingDetailPage({ params }: PageProps<"/d
         </Alert>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <Card>
             <CardHeader title="Your tutor" />

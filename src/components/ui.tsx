@@ -146,12 +146,14 @@ export function Card({ className, children, ...rest }: ComponentProps<"div">) {
 
 export function CardHeader({ title, description, action }: { title: ReactNode; description?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
-      <div>
-        <h2 className="text-base font-semibold text-ink-900">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-ink-500">{description}</p>}
+    // min-w-0 lets the text column shrink below its content width; without it a long
+    // title or description forces the card wider than a phone screen.
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-5 pb-3">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-base font-semibold break-words text-ink-900">{title}</h2>
+        {description && <p className="mt-0.5 text-sm break-words text-ink-500">{description}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }

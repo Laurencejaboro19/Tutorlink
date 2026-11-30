@@ -27,10 +27,10 @@ export default async function AdminSettingsPage() {
             <CardHeader title={group.charAt(0).toUpperCase() + group.slice(1).replaceAll("_", " ")} description={`${items.length} setting${items.length === 1 ? "" : "s"}`} />
             <ul className="divide-y divide-ink-100">
               {items.map((s) => (
-                <li key={s.key} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-start">
+                <li key={s.key} className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-start">
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2">
-                      <code className="text-sm font-semibold text-ink-900">{s.key}</code>
+                      <code className="text-sm font-semibold break-all text-ink-900">{s.key}</code>
                       <Badge tone="neutral">{s.type}</Badge>
                       {s.overridden ? <Badge tone="brand">Overridden</Badge> : <Badge tone="neutral">Default</Badge>}
                     </p>

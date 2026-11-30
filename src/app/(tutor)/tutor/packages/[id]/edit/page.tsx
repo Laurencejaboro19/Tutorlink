@@ -43,7 +43,7 @@ export default async function EditPackagePage({ params, searchParams }: PageProp
           Draft created. Review it below, then publish when ready.
         </Alert>
       )}
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_300px]">
         <Card className="p-5 sm:p-6">
           {pkg.status === "archived" ? (
             <Alert tone="neutral">This package is archived and read-only. Its bookings and history are kept.</Alert>

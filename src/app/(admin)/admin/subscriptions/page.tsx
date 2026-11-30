@@ -86,7 +86,7 @@ export default async function AdminSubscriptionsPage({ searchParams }: PageProps
       )}
       <AdminPagination base="/admin/subscriptions" params={f} page={data.page} pageCount={data.pageCount} />
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <CardHeader title="Grant a promotional month" description="Finance. Creates an admin_grant subscription with your reason." />
           <div className="px-5 pb-5">{canFinance ? <GrantMonthForm /> : <p className="text-sm text-ink-500">Finance only.</p>}</div>

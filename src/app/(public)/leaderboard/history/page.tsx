@@ -55,7 +55,7 @@ export default async function LeaderboardHistoryPage({ searchParams }: PageProps
       {cycles.rows.length === 0 ? (
         <EmptyState title="No finished cycles yet" description="The first cycle is still running. Results appear here once it ends." action={<ButtonLink href="/leaderboard" size="sm">See the live leaderboard</ButtonLink>} />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_1fr]">
           <aside>
             <Card>
               <CardHeader title="Cycles" />

@@ -86,7 +86,7 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
       </nav>
       <PageHeader title="Book a session" description="Choose how, where and when. You only pay after confirming; the slot is held for you while you pay." />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
         <div className="order-2 lg:order-1">
           <BookingForm
             packageId={pkg.id}
