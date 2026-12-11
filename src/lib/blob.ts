@@ -7,18 +7,15 @@ import { DomainError } from "@/lib/result";
 /**
  * Private document storage with one interface and two backends, picked at runtime.
  *
- * 1. Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set (production).
+ * 1. Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set (production). The store is a PRIVATE
+ *    store: objects are uploaded with `access: "private"`, so a blob URL alone does not
+ *    open the file; reading needs the store's read-write token, which never leaves the server.
  * 2. The local filesystem under `<project>/.uploads` when it is not (development, tests).
  *
- * SECURITY TRADE-OFF (Vercel Blob): Vercel Blob has no private access mode — every blob
- * is readable by anyone who knows its URL. We therefore (a) upload under a random key
- * with `addRandomSuffix: true`, so the URL is unguessable, (b) keep the blob URL in
- * `documents.download_url`, which is server-only and is NEVER sent to a client, and
- * (c) serve the bytes exclusively through `/api/documents/[id]`, which re-checks the
- * viewer against the database and fetches from the blob URL server-side. Nothing in the
- * HTML, in an action result or in a page prop may contain the blob URL: an identity
- * document that leaks its URL once is public forever, because the URL cannot be revoked
- * without deleting the object.
+ * Defence in depth: keys still carry a random UUID prefix and `addRandomSuffix`, the blob URL
+ * is kept in `documents.download_url` (server-only, never sent to a client), and bytes are
+ * served exclusively through `/api/documents/[id]`, which re-checks the viewer against the
+ * database and audits every admin view of someone else's document.
  */
 
 export type StoredDocument = { storageKey: string; downloadUrl: string | null };
@@ -68,7 +65,7 @@ export async function putDocument({ key, bytes, contentType }: { key: string; by
   if (blobConfigured()) {
     const { put } = await import("@vercel/blob");
     const blob = await put(key, bytes, {
-      access: "public", // the only mode Vercel Blob has — see the note at the top of this file
+      access: "private",
       addRandomSuffix: true,
       contentType,
       token: process.env.BLOB_READ_WRITE_TOKEN,
@@ -83,10 +80,11 @@ export async function putDocument({ key, bytes, contentType }: { key: string; by
 
 export async function getDocument(storageKey: string, downloadUrl: string | null): Promise<FetchedDocument> {
   if (blobConfigured()) {
-    if (!downloadUrl) throw new DomainError("This document is missing its storage URL.", "storage_missing");
-    const res = await fetch(downloadUrl, { cache: "no-store" });
-    if (!res.ok) throw new DomainError("This document could not be read from storage.", "storage_read");
-    return { bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") };
+    const { get } = await import("@vercel/blob");
+    const res = await get(downloadUrl ?? storageKey, { access: "private", token: process.env.BLOB_READ_WRITE_TOKEN }).catch(() => null);
+    if (!res || res.statusCode !== 200 || !res.stream) throw new DomainError("This document could not be read from storage.", "storage_read");
+    const bytes = Buffer.from(await new Response(res.stream).arrayBuffer());
+    return { bytes, contentType: res.blob.contentType };
   }
   try {
     return { bytes: await readFile(localPathFor(storageKey)), contentType: null };
