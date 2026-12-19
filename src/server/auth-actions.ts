@@ -24,6 +24,11 @@ const registerSchema = z.object({
   accept: z.literal("on", { message: "You must accept the terms and privacy notice" }),
 });
 
+function isBootstrapAdminEmail(email: string | null | undefined): boolean {
+  const target = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+  return !!target && !!email && email.trim().toLowerCase() === target;
+}
+
 export async function registerAction(_prev: R, formData: FormData): Promise<R> {
   const parsed = parseForm(registerSchema, formData);
   if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
@@ -37,7 +42,7 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
     if (existing) return fail("An account with this email already exists. Try signing in.", { email: ["Already registered"] });
 
     const passwordHash = await hashPassword(password);
-    const bootstrapAdmin = process.env.ADMIN_BOOTSTRAP_EMAIL?.toLowerCase() === email;
+    const bootstrapAdmin = isBootstrapAdminEmail(email);
 
     const referrer = ref ? await db.query.referralCodes.findFirst({ where: eq(referralCodes.code, ref.toUpperCase()) }) : null;
 
@@ -97,6 +102,10 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
 
   await createSession(user.id);
   await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
+  if (user.emailVerifiedAt && !user.adminRole && isBootstrapAdminEmail(user.email)) {
+    await db.update(users).set({ adminRole: "super", updatedAt: new Date() }).where(eq(users.id, user.id));
+    await audit({ actorId: user.id, action: "admin.bootstrap_promoted", targetType: "user", targetId: user.id, ip });
+  }
   await audit({ actorId: user.id, action: "auth.login", targetType: "user", targetId: user.id, ip });
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
   return succeed({ redirectTo: user.onboardingStep !== "complete" ? "/onboarding" : (safeNext ?? "/dashboard") });
@@ -134,6 +143,7 @@ export async function verifyEmailToken(token: string): Promise<{ ok: boolean; me
       .update(users)
       .set({
         emailVerifiedAt: u.emailVerifiedAt ?? new Date(),
+        adminRole: u.adminRole ?? (isBootstrapAdminEmail(u.email) ? "super" : null),
         onboardingStep: u.onboardingStep === "verify_email" ? "location" : u.onboardingStep,
         updatedAt: new Date(),
       })
