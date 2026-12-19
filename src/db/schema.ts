@@ -941,12 +941,15 @@ export const tutorRewards = pgTable(
 /* Notifications, reports, audit, settings                             */
 /* ------------------------------------------------------------------ */
 
-export const documentKindEnum = pgEnum("document_kind", ["identity", "qualification"]);
+export const documentKindEnum = pgEnum("document_kind", ["identity", "qualification", "avatar", "profile_photo"]);
 
 /**
- * Private uploads (identity and qualification evidence). The bytes live in blob
- * storage; only the key is stored here, and the key is never exposed to the client.
- * Files are served through /api/documents/[id], which re-checks who is asking.
+ * Uploads. The bytes live in blob storage; only the key is stored here, and the key is
+ * never exposed to the client.
+ * - identity / qualification: private evidence, served only through /api/documents/[id],
+ *   which re-checks who is asking.
+ * - avatar / profile_photo: images the user chose to show publicly, served through
+ *   /api/images/[id] while the owner's account is active. See server/profile-images.ts.
  */
 export const documents = pgTable(
   "documents",

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { emailProviderConfigured } from "@/lib/email";
 import { effectivePrefs } from "@/lib/notification-prefs";
 import { listStates, locationLabel } from "@/server/reference";
+import { AvatarForms } from "@/components/photo-forms";
 import { AccountForms } from "./account-forms";
 
 export const metadata = { title: "Account settings" };
@@ -17,6 +18,12 @@ export default async function AccountPage() {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
         <PageHeader title="Account settings" description={user.email} />
         <div className="space-y-6">
+          <Card id="photo">
+            <CardHeader title="Profile photo" description="Shown next to your name across TutorLink, including your public tutor profile and your bookings." />
+            <div className="px-5 pb-5">
+              <AvatarForms name={user.displayName ?? user.fullName} avatarUrl={user.avatarUrl} />
+            </div>
+          </Card>
           <Card>
             <CardHeader title="Roles" description="One account can learn and teach." />
             <div className="flex flex-wrap gap-2 px-5 pb-5">

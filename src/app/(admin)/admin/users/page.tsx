@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, buttonClass, EmptyState, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { listUsers } from "@/server/admin";
 import { ROLE_TONE } from "../_components/labels";
@@ -15,7 +15,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
   const data = await listUsers({ ...f, page: pageNum(sp) });
   return (
     <>
-      <PageHeader title="Users" description="Search accounts, inspect activity and take moderation or finance actions." />
+      <PageHeader title="Users" description="Search accounts, inspect activity, and suspend or remove users. Open a user for every action." />
       <FilterBar action="/admin/users">
         <FilterField label="Email or name" name="q">
           <FilterInput name="q" value={f.q} placeholder="ada@example.com" />
@@ -24,7 +24,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
           <FilterSelect name="role" value={f.role} options={[{ value: "student", label: "Students" }, { value: "tutor", label: "Tutors" }, { value: "admin", label: "Admins" }]} />
         </FilterField>
         <FilterField label="Status" name="status">
-          <FilterSelect name="status" value={f.status} options={[{ value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }, { value: "deleted", label: "Deleted" }]} />
+          <FilterSelect name="status" value={f.status} options={[{ value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }, { value: "deleted", label: "Removed" }]} />
         </FilterField>
       </FilterBar>
       <ResultCount total={data.total} page={data.page} pageCount={data.pageCount} />
@@ -40,6 +40,9 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
               <th>Onboarding</th>
               <th>Joined</th>
               <th>Last seen</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -67,6 +70,13 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
                 </td>
                 <td>
                   <When d={u.lastSeenAt} />
+                </td>
+                <td className="text-right">
+                  {u.status !== "deleted" && (
+                    <Link href={`/admin/users/${u.id}#moderation`} className={buttonClass("outline", "sm")}>
+                      {u.status === "suspended" ? "Reinstate or remove" : "Suspend or remove"}
+                    </Link>
+                  )}
                 </td>
               </tr>
             ))}

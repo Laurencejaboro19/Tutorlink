@@ -24,6 +24,7 @@ import {
   reverseCreditEntry,
   reviewIdentity,
   reviewQualification,
+  removeUser,
   revokeUserSessions,
   setAdminRole,
   setCycleBudget,
@@ -75,6 +76,14 @@ export async function suspendUserAction(_p: R, fd: FormData): Promise<R> {
   return handle(MOD, z.object({ userId: uuidSchema, reason, confirm: confirmed }), fd, async (a, d) => {
     const r = await suspendUser(a, d.userId, d.reason);
     return `Account suspended. ${r.sessionsRevoked} session(s) signed out.`;
+  });
+}
+
+export async function removeUserAction(_p: R, fd: FormData): Promise<R> {
+  return handle(MOD, z.object({ userId: uuidSchema, reason, confirm: confirmed }), fd, async (a, d) => {
+    const r = await removeUser(a, d.userId, d.reason);
+    const extra = r.packagesUnpublished ? ` ${r.packagesUnpublished} package(s) taken down.` : "";
+    return `User removed. ${r.sessionsRevoked} session(s) signed out.${extra}`;
   });
 }
 

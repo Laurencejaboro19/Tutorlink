@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { DeclaredReference, DocumentRow } from "@/components/document-file";
+import { AboutPhotoForms, AvatarForms } from "@/components/photo-forms";
 import { Alert, Badge, Card, CardHeader, PageHeader, buttonClass } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
 import { blobConfigured } from "@/lib/blob";
 import { listDocuments, parseDocumentRef } from "@/server/documents";
+import { listProfilePhotos } from "@/server/profile-images";
 import { listExams, listSubjects } from "@/server/reference";
 import { getTutorProfile, IDENTITY_DOCUMENT_TYPES, listingRequirements, VERIFICATION } from "@/server/tutor-profile";
 import { IdentityForm, ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton, ReplaceQualificationFileForm } from "./profile-forms";
@@ -13,12 +15,13 @@ export const dynamic = "force-dynamic";
 
 export default async function TutorProfilePage() {
   const user = await requireTutor();
-  const [{ profile, subjects: mySubjects, examIds, qualifications }, listing, subjects, exams, docs] = await Promise.all([
+  const [{ profile, subjects: mySubjects, examIds, qualifications }, listing, subjects, exams, docs, photos] = await Promise.all([
     getTutorProfile(user.id),
     listingRequirements(user.id),
     listSubjects(),
     listExams(),
     listDocuments(user.id),
+    listProfilePhotos(user.id),
   ]);
   const identity = VERIFICATION[profile?.identityStatus ?? "not_submitted"];
   const qualification = VERIFICATION[profile?.qualificationStatus ?? "not_submitted"];
@@ -125,6 +128,20 @@ export default async function TutorProfilePage() {
               subjects={subjects.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
               exams={exams.map((e) => ({ id: e.id, name: e.name }))}
             />
+          </div>
+        </Card>
+
+        <Card id="photos">
+          <CardHeader title="Photos" description="Your profile photo, plus up to 4 photos shown in the About section of your public profile." />
+          <div className="space-y-6 px-5 pb-5">
+            <div>
+              <h3 className="mb-3 text-sm font-semibold text-ink-900">Profile photo</h3>
+              <AvatarForms name={user.displayName ?? user.fullName} avatarUrl={user.avatarUrl} />
+            </div>
+            <div className="border-t border-ink-100 pt-5">
+              <h3 className="mb-3 text-sm font-semibold text-ink-900">About section photos</h3>
+              <AboutPhotoForms photos={photos.map((p) => ({ id: p.id, url: p.url }))} />
+            </div>
           </div>
         </Card>
 

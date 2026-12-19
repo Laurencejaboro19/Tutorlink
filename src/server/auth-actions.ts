@@ -5,13 +5,14 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { referralCodes, referrals, users } from "@/db/schema";
+import { referralCodes, referrals, tutorProfiles, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, verifyPassword } from "@/lib/auth";
 import { appUrl, sendEmail } from "@/lib/email";
 import { rateLimit } from "@/lib/rate-limit";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema } from "@/lib/validation";
+import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
 import { onReferredUserVerified } from "@/server/referrals";
 
 type R = ActionResult<{ redirectTo?: string; debugLink?: string }> | null;
@@ -212,19 +213,24 @@ export async function deleteAccountAction(_prev: R, formData: FormData): Promise
   const password = String(formData.get("password") ?? "");
   if (!(await verifyPassword(user.passwordHash, password))) return fail("Password is incorrect.");
   // Soft delete: financial history must be preserved; personal fields are minimised.
-  await db
-    .update(users)
-    .set({
-      deletedAt: new Date(),
-      status: "deleted",
-      email: `deleted+${user.id}@tutorlink.invalid`,
-      fullName: "Deleted user",
-      displayName: null,
-      phone: null,
-      avatarUrl: null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(users.id, user.id)));
+  const images = await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({
+        deletedAt: new Date(),
+        status: "deleted",
+        email: `deleted+${user.id}@tutorlink.invalid`,
+        fullName: "Deleted user",
+        displayName: null,
+        phone: null,
+        avatarUrl: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(users.id, user.id)));
+    if (user.isTutor) await tx.update(tutorProfiles).set({ isListed: false, updatedAt: new Date() }).where(eq(tutorProfiles.userId, user.id));
+    return markProfileImagesDeleted(user.id, tx);
+  });
+  await removeStoredImages(images);
   await audit({ actorId: user.id, action: "account.deleted", targetType: "user", targetId: user.id });
   await destroySession();
   return succeed({ redirectTo: "/?deleted=1" });

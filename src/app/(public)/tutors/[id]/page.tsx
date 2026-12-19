@@ -7,6 +7,7 @@ import { Avatar, Badge, Card, CardHeader, EmptyState, Pagination, StarRating, bu
 import { getCurrentUser } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { formatDate, minutesToLabel } from "@/lib/time";
+import { listProfilePhotos } from "@/server/profile-images";
 import { levelLabel } from "@/server/reference";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +56,7 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
   const name = row.name ?? row.fullName.split(" ")[0];
   const reviewPage = Math.max(1, Number(typeof sp.rp === "string" && /^\d+$/.test(sp.rp) ? sp.rp : 1));
 
-  const [viewer, subjectRows, examRows, quals, areas, windows, pkgs, reviewRows, [{ n: reviewTotal }], homeState] = await Promise.all([
+  const [viewer, subjectRows, examRows, quals, areas, windows, pkgs, reviewRows, [{ n: reviewTotal }], homeState, photos] = await Promise.all([
     getCurrentUser(),
     db.select({ id: subjects.id, name: subjects.name, levels: tutorSubjects.levels }).from(tutorSubjects).innerJoin(subjects, eq(subjects.id, tutorSubjects.subjectId)).where(eq(tutorSubjects.tutorId, id)).orderBy(asc(subjects.name)),
     db.select({ id: exams.id, name: exams.name }).from(tutorExams).innerJoin(exams, eq(exams.id, tutorExams.examId)).where(eq(tutorExams.tutorId, id)).orderBy(asc(exams.id)),
@@ -86,6 +87,7 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
       .offset((reviewPage - 1) * REVIEW_PAGE),
     db.select({ n: count() }).from(reviews).where(and(eq(reviews.tutorId, id), eq(reviews.status, "published"))),
     row.stateId ? db.query.states.findFirst({ where: eq(states.id, row.stateId) }) : Promise.resolve(null),
+    listProfilePhotos(id),
   ]);
 
   const reviewPageCount = Math.max(1, Math.ceil(reviewTotal / REVIEW_PAGE));
@@ -139,6 +141,18 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
           <Card>
             <CardHeader title="About" />
             <div className="px-5 pb-5 text-[15px] leading-relaxed text-ink-700 whitespace-pre-line">{profile.bio || "This tutor has not written a bio yet."}</div>
+            {photos.length > 0 && (
+              <ul className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-4" aria-label={`Photos from ${name}`}>
+                {photos.map((p, i) => (
+                  <li key={p.id}>
+                    <a href={p.url} target="_blank" rel="noopener" className="block overflow-hidden rounded-[var(--radius-md)] border border-ink-100 focus-visible:outline-2 focus-visible:outline-brand-600">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.url} alt={`Photo ${i + 1} from ${name}`} loading="lazy" className="aspect-square w-full object-cover" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
 
           <Card>

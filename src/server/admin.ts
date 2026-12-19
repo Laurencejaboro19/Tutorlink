@@ -42,6 +42,7 @@ import { platformTotals } from "./ledger";
 import { handleWebhookEvent, reconcileByReference } from "./payments";
 import { recomputeTutorRank } from "./ranking";
 import { approveRefund, executeRefund, rejectRefund } from "./refunds";
+import { markProfileImagesDeleted, removeStoredImages } from "./profile-images";
 import { grantPromotionalMonth } from "./subscriptions";
 
 /**
@@ -175,6 +176,8 @@ export async function listUsers(f: { q?: string; role?: string; status?: string;
   if (f.role === "tutor") conds.push(eq(users.isTutor, true));
   if (f.role === "admin") conds.push(sql`${users.adminRole} is not null`);
   if (f.status === "active" || f.status === "suspended" || f.status === "deleted") conds.push(eq(users.status, f.status));
+  // Removed accounts only show when the "Removed" status filter asks for them.
+  else conds.push(sql`${users.status} <> 'deleted'`);
   const where = conds.length ? and(...conds) : undefined;
   const [rows, [{ n }]] = await Promise.all([
     db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(p.limit).offset(p.offset),
@@ -236,6 +239,83 @@ export async function suspendUser(actor: AdminActor, userId: string, reason: str
     await audit({ actorId: actor.id, actorRole: role, action: "admin.user.suspended", targetType: "user", targetId: userId, before: { status: u.status }, after: { status: "suspended", reason, sessionsRevoked: revoked.length } }, tx);
     return { sessionsRevoked: revoked.length };
   });
+}
+
+/** Bookings that still need someone to act on them. A user with any of these is not removed. */
+const OPEN_BOOKING_STATUSES = ["hold", "pending_payment", "confirmed", "disputed"] as const;
+
+/**
+ * Remove a user (soft delete), the admin version of "Delete my account": personal details
+ * are cleared, every session is signed out, sign-in is blocked, any tutor profile and its
+ * packages are taken out of search, and profile photos are deleted. Bookings, payments,
+ * ledger, credits and the audit trail stay intact for accounting and disputes.
+ *
+ * Moderators and super admins can remove users. Nobody can remove themselves, and only a
+ * super admin can remove another admin. A user with open bookings must have those settled
+ * first (or be suspended instead), so no student or tutor is left with a paid session
+ * that has nobody on the other side.
+ */
+export async function removeUser(actor: AdminActor, userId: string, reason: string) {
+  const role = requireRole(actor, MOD);
+  if (userId === actor.id) throw new DomainError("You cannot remove your own account.");
+  const result = await db.transaction(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!u) throw new DomainError("User not found.");
+    if (u.status === "deleted" || u.deletedAt) throw new DomainError("This account has already been removed.");
+    if (u.adminRole && role !== "super") throw new DomainError("Only a super admin can remove another admin.");
+    const [{ n: openBookings }] = await tx
+      .select({ n: count() })
+      .from(bookings)
+      .where(and(or(eq(bookings.studentId, userId), eq(bookings.tutorId, userId)), inArray(bookings.status, [...OPEN_BOOKING_STATUSES])));
+    if (openBookings > 0) {
+      throw new DomainError(
+        `This user has ${openBookings} open booking${openBookings === 1 ? "" : "s"} (held, awaiting payment, confirmed or disputed). Cancel or resolve them under Bookings first, or suspend the account instead.`,
+        "open_bookings",
+      );
+    }
+    const now = new Date();
+    await tx
+      .update(users)
+      .set({
+        status: "deleted",
+        deletedAt: now,
+        email: `deleted+${u.id}@tutorlink.invalid`,
+        fullName: "Deleted user",
+        displayName: null,
+        phone: null,
+        avatarUrl: null,
+        adminRole: null,
+        updatedAt: now,
+      })
+      .where(eq(users.id, userId));
+    const revoked = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
+    let unpublished = 0;
+    if (u.isTutor) {
+      await tx.update(tutorProfiles).set({ isListed: false, updatedAt: now }).where(eq(tutorProfiles.userId, userId));
+      const pk = await tx
+        .update(packages)
+        .set({ status: "unpublished", updatedAt: now })
+        .where(and(eq(packages.tutorId, userId), eq(packages.status, "published")))
+        .returning({ id: packages.id });
+      unpublished = pk.length;
+    }
+    const images = await markProfileImagesDeleted(userId, tx);
+    await audit(
+      {
+        actorId: actor.id,
+        actorRole: role,
+        action: "admin.user.removed",
+        targetType: "user",
+        targetId: userId,
+        before: { email: u.email, fullName: u.fullName, status: u.status, adminRole: u.adminRole, isStudent: u.isStudent, isTutor: u.isTutor },
+        after: { status: "deleted", reason, sessionsRevoked: revoked.length, packagesUnpublished: unpublished, photosRemoved: images.length },
+      },
+      tx,
+    );
+    return { sessionsRevoked: revoked.length, packagesUnpublished: unpublished, images };
+  });
+  await removeStoredImages(result.images);
+  return { sessionsRevoked: result.sessionsRevoked, packagesUnpublished: result.packagesUnpublished };
 }
 
 export async function unsuspendUser(actor: AdminActor, userId: string, note: string) {

@@ -29,6 +29,13 @@
       "when": 1796049853292,
       "tag": "0003_package_price_index",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797699122142,
+      "tag": "0004_profile_images",
+      "breakpoints": true
     }
   ]
 }

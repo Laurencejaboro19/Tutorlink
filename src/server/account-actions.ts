@@ -9,6 +9,7 @@ import { assertUser, getCurrentUser } from "@/lib/auth";
 import { CATEGORY_KEYS, effectivePrefs, type CategoryKey } from "@/lib/notification-prefs";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, phoneSchema } from "@/lib/validation";
+import { removeAvatar, setAvatar } from "@/server/profile-images";
 
 
 type R = ActionResult<{ redirectTo?: string }> | null;
@@ -51,6 +52,34 @@ export async function updateEmailPrefsAction(_prev: R, formData: FormData): Prom
     await db.update(users).set({ emailPrefs: prefs, updatedAt: new Date() }).where(eq(users.id, user.id));
     await audit({ actorId: user.id, actorRole: "user", action: "account.email_prefs", targetType: "user", targetId: user.id, before, after: prefs });
     return succeed(undefined, "Email preferences saved.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** The photo input on these forms. An untouched file input posts a zero-byte File. */
+function pickPhoto(formData: FormData): File | null {
+  const value = formData.get("photo");
+  return value instanceof File && value.size > 0 ? value : null;
+}
+
+export async function uploadAvatarAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertUser();
+    const file = pickPhoto(formData);
+    if (!file) return fail("Choose a photo to upload.", { photo: ["Choose a photo"] });
+    await setAvatar(user.id, file);
+    return succeed(undefined, "Profile photo updated.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function removeAvatarAction(): Promise<R> {
+  try {
+    const user = await assertUser();
+    await removeAvatar(user.id);
+    return succeed(undefined, "Profile photo removed.");
   } catch (e) {
     return toActionError(e);
   }

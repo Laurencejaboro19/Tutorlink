@@ -141,9 +141,9 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
             <AuditTrail rows={trail} />
           </Card>
         </div>
-        <div className="space-y-6">
-          <Card>
-            <CardHeader title="Moderation" />
+        <div className="order-first space-y-6 lg:order-none">
+          <Card id="moderation">
+            <CardHeader title="Moderation" description="Suspend, sign out or remove this user." />
             <div className="px-5 pb-5">
               <ModerationActions {...props} />
             </div>

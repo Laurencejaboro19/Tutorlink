@@ -6,7 +6,16 @@ import { documents } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthError, type AdminRole } from "@/lib/auth";
 import { buildStorageKey, deleteDocument, getDocument, putDocument, sanitiseFileName } from "@/lib/blob";
-import { ALLOWED_DOCUMENT_TYPES, DOCUMENT_TYPES_LABEL, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_LABEL } from "@/lib/document-types";
+import {
+  ALLOWED_DOCUMENT_TYPES,
+  ALLOWED_IMAGE_TYPES,
+  DOCUMENT_TYPES_LABEL,
+  IMAGE_TYPES_LABEL,
+  MAX_DOCUMENT_BYTES,
+  MAX_DOCUMENT_LABEL,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_LABEL,
+} from "@/lib/document-types";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
 
@@ -14,6 +23,32 @@ export type DocumentKind = (typeof documents.$inferSelect)["kind"];
 
 export { ALLOWED_DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_LABEL };
 const UPLOADS_PER_HOUR = 10;
+const IMAGE_UPLOADS_PER_HOUR = 20;
+
+/** Kinds that hold public profile images rather than private verification evidence. */
+export const IMAGE_KINDS = ["avatar", "profile_photo"] as const satisfies readonly DocumentKind[];
+export function isImageKind(kind: DocumentKind): kind is (typeof IMAGE_KINDS)[number] {
+  return (IMAGE_KINDS as readonly string[]).includes(kind);
+}
+
+type UploadRules = { types: readonly string[]; typesLabel: string; maxBytes: number; maxLabel: string; rateKey: string; perHour: number; noun: string };
+
+function rulesFor(kind: DocumentKind): UploadRules {
+  return isImageKind(kind)
+    ? { types: ALLOWED_IMAGE_TYPES, typesLabel: IMAGE_TYPES_LABEL, maxBytes: MAX_IMAGE_BYTES, maxLabel: MAX_IMAGE_LABEL, rateKey: "image:upload", perHour: IMAGE_UPLOADS_PER_HOUR, noun: "photo" }
+    : { types: ALLOWED_DOCUMENT_TYPES, typesLabel: DOCUMENT_TYPES_LABEL, maxBytes: MAX_DOCUMENT_BYTES, maxLabel: MAX_DOCUMENT_LABEL, rateKey: "document:upload", perHour: UPLOADS_PER_HOUR, noun: "document" };
+}
+
+/**
+ * Images are served publicly with the content type the browser declared, so the bytes
+ * must really be that kind of image (not HTML or script renamed to .png).
+ */
+export function imageBytesMatchType(bytes: Buffer, contentType: string): boolean {
+  if (contentType === "image/jpeg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (contentType === "image/png") return bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (contentType === "image/webp") return bytes.length > 12 && bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP";
+  return false;
+}
 
 /** Prefix that marks `identity_document_ref` / `document_ref` as pointing at a `documents` row. */
 export const DOCUMENT_REF_PREFIX = "doc:";
@@ -78,28 +113,27 @@ function normaliseContentType(type: string | undefined | null): string {
   return (type ?? "").split(";")[0].trim().toLowerCase();
 }
 
-function isAllowedType(type: string): type is (typeof ALLOWED_DOCUMENT_TYPES)[number] {
-  return (ALLOWED_DOCUMENT_TYPES as readonly string[]).includes(type);
-}
-
 /**
- * Validate, store and record one upload. Rate-limited to 10 uploads per hour per user.
+ * Validate, store and record one upload. Verification documents: PDF or image up to 8 MB,
+ * 10 per hour. Profile images: JPG/PNG/WebP up to 5 MB whose bytes match the type, 20 per hour.
  * Returns the row metadata — never the storage key or the blob URL.
  */
 export async function uploadDocument({ ownerId, kind, file }: { ownerId: string; kind: DocumentKind; file: File }): Promise<DocumentMeta> {
+  const rules = rulesFor(kind);
   const contentType = normaliseContentType(file.type);
-  if (!isAllowedType(contentType)) throw new DomainError(`That file type is not accepted. Upload a ${DOCUMENT_TYPES_LABEL} file.`, "document_type");
-  if (file.size <= 0) throw new DomainError("That file is empty. Choose the document again.", "document_empty");
-  if (file.size > MAX_DOCUMENT_BYTES) throw new DomainError(`That file is too large. The limit is ${MAX_DOCUMENT_LABEL}.`, "document_size");
+  if (!rules.types.includes(contentType)) throw new DomainError(`That file type is not accepted. Upload a ${rules.typesLabel} file.`, "document_type");
+  if (file.size <= 0) throw new DomainError(`That file is empty. Choose the ${rules.noun} again.`, "document_empty");
+  if (file.size > rules.maxBytes) throw new DomainError(`That file is too large. The limit is ${rules.maxLabel}.`, "document_size");
 
-  const allowed = await rateLimit(`document:upload:${ownerId}`, UPLOADS_PER_HOUR, 3600);
+  const allowed = await rateLimit(`${rules.rateKey}:${ownerId}`, rules.perHour, 3600);
   if (!allowed) throw new DomainError("You have uploaded too many files in the last hour. Please try again later.", "rate_limited");
 
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.length === 0) throw new DomainError("That file is empty. Choose the document again.", "document_empty");
-  if (bytes.length > MAX_DOCUMENT_BYTES) throw new DomainError(`That file is too large. The limit is ${MAX_DOCUMENT_LABEL}.`, "document_size");
+  if (bytes.length === 0) throw new DomainError(`That file is empty. Choose the ${rules.noun} again.`, "document_empty");
+  if (bytes.length > rules.maxBytes) throw new DomainError(`That file is too large. The limit is ${rules.maxLabel}.`, "document_size");
+  if (isImageKind(kind) && !imageBytesMatchType(bytes, contentType)) throw new DomainError(`That file does not look like a ${rules.typesLabel} image. Choose a photo saved in one of those formats.`, "document_type");
 
-  const originalName = sanitiseFileName(file.name || "document");
+  const originalName = sanitiseFileName(file.name || rules.noun);
   const checksumSha256 = createHash("sha256").update(bytes).digest("hex");
   const stored = await putDocument({ key: buildStorageKey(originalName), bytes, contentType });
 

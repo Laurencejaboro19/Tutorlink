@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assertRole } from "@/lib/auth";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
+import { addProfilePhoto, removeProfilePhoto } from "@/server/profile-images";
 import { addQualification, IDENTITY_DOCUMENT_TYPES, removeQualification, replaceQualificationDocument, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
@@ -128,6 +129,30 @@ export async function setListedAction(_prev: R, formData: FormData): Promise<R> 
     const listed = formData.get("listed") === "1";
     await setListed(user.id, listed);
     return succeed(undefined, listed ? "Your profile is now listed in search." : "Your profile is hidden from search. Existing bookings are unaffected.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function addProfilePhotoAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertRole("tutor");
+    const file = pickFile(formData, "photo");
+    if (!file) return fail("Choose a photo to upload.", { photo: ["Choose a photo"] });
+    await addProfilePhoto(user.id, file);
+    return succeed(undefined, "Photo added to your profile.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function removeProfilePhotoAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertRole("tutor");
+    const parsed = parseForm(z.object({ id: uuidSchema }), formData);
+    if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
+    await removeProfilePhoto(user.id, parsed.data.id);
+    return succeed(undefined, "Photo removed.");
   } catch (e) {
     return toActionError(e);
   }

@@ -1,14 +1,25 @@
 "use client";
 
 import { Field, Input, Select, Textarea } from "@/components/ui";
-import { addUserRoleAction, adjustCreditAction, reverseCreditAction, revokeSessionsAction, setAdminRoleAction, suspendUserAction, unsuspendUserAction } from "@/server/admin-actions";
+import {
+  addUserRoleAction,
+  adjustCreditAction,
+  removeUserAction,
+  reverseCreditAction,
+  revokeSessionsAction,
+  setAdminRoleAction,
+  suspendUserAction,
+  unsuspendUserAction,
+} from "@/server/admin-actions";
 import { AdminForm, FieldError } from "../../_components/forms";
 
 type Props = { userId: string; status: string; adminRole: string | null; isStudent: boolean; isTutor: boolean; viewerRole: "super" | "moderator" | "finance"; isSelf: boolean };
 
-export function ModerationActions({ userId, status, viewerRole, isSelf }: Props) {
+export function ModerationActions({ userId, status, adminRole, viewerRole, isSelf }: Props) {
   const canMod = viewerRole === "super" || viewerRole === "moderator";
-  if (!canMod) return <p className="text-sm text-ink-500">Suspension and session controls are available to moderators and super admins.</p>;
+  if (!canMod) return <p className="text-sm text-ink-500">Suspension, removal and session controls are available to moderators and super admins.</p>;
+  if (status === "deleted") return <p className="text-sm text-ink-500">This account has been removed. Its bookings, payments and audit history are kept.</p>;
+  const protectedAdmin = !!adminRole && viewerRole !== "super";
   return (
     <div className="space-y-6">
       {status === "suspended" ? (
@@ -28,6 +39,24 @@ export function ModerationActions({ userId, status, viewerRole, isSelf }: Props)
         </AdminForm>
       )}
       <AdminForm action={revokeSessionsAction} hidden={{ userId }} submitLabel="Sign out of all devices" variant="outline" confirm="I understand all active sessions for this user will be deleted." />
+      <div className="border-t border-ink-100 pt-5">
+        <h3 className="text-sm font-semibold text-ink-900">Remove user</h3>
+        {isSelf ? (
+          <p className="mt-1 text-sm text-ink-500">You cannot remove your own account.</p>
+        ) : protectedAdmin ? (
+          <p className="mt-1 text-sm text-ink-500">Only a super admin can remove another admin.</p>
+        ) : (
+          <>
+            <p className="mb-3 mt-1 text-sm text-ink-500">Clears their name, email, phone and photos, signs them out, blocks sign-in and takes any tutor profile and packages out of search. Bookings, payments and the audit trail are kept. This cannot be undone.</p>
+            <AdminForm action={removeUserAction} hidden={{ userId }} submitLabel="Remove user" variant="danger" confirm="I understand this permanently removes the account and cannot be undone.">
+              <Field label="Reason" name="reason" required>
+                <Textarea id="remove-reason" name="reason" maxLength={2000} required />
+                <FieldError name="reason" />
+              </Field>
+            </AdminForm>
+          </>
+        )}
+      </div>
     </div>
   );
 }
