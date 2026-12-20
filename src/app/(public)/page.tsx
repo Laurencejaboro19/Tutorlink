@@ -16,10 +16,10 @@ export default async function HomePage() {
 
   return (
     <>
-      <section className="border-b border-ink-100 bg-gradient-to-b from-brand-50/70 to-white">
+      <section className="border-b border-ink-100 bg-gradient-to-b from-brand-50/70 to-canvas">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
-            <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-teal-700 shadow-[var(--shadow-card)]">
+            <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-teal-700 shadow-[var(--shadow-card)]">
               <span className="h-2 w-2 rounded-full bg-teal-500" aria-hidden="true" /> Built for Nigeria · {lgaCount} LGAs covered
             </p>
             <h1 className="text-4xl font-bold tracking-tight text-ink-900 sm:text-5xl">
@@ -39,7 +39,7 @@ export default async function HomePage() {
           </div>
           <div className="lg:col-span-5">
             <div className="tl-card overflow-hidden">
-              <div className="border-b border-ink-100 bg-ink-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-ink-500">How TutorLink works</div>
+              <div className="border-b border-ink-100 bg-ink-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-ink-500">How TutorLink-NG works</div>
               <ol className="divide-y divide-ink-100">
                 {[
                   ["Tell us where you are", "State → LGA → city, so we surface tutors who can actually reach you."],
@@ -102,7 +102,7 @@ export default async function HomePage() {
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="rounded-[var(--radius-xl)] bg-brand-600 px-6 py-10 text-white sm:px-10 lg:flex lg:items-center lg:justify-between">
           <div className="max-w-xl">
-            <h2 className="text-2xl font-bold">Teach on TutorLink</h2>
+            <h2 className="text-2xl font-bold">Teach on TutorLink-NG</h2>
             <p className="mt-2 text-brand-100">
               {tutorCount > 0 ? `Join ${tutorCount} listed tutors.` : "Be among the first tutors listed."} Publish packages, set your service areas, get paid after each verified session. Free to start — Premium and Premium+ lower your commission to 20% and 10%.
             </p>

@@ -6,7 +6,7 @@ export default async function BookLayout({ children }: { children: React.ReactNo
   return (
     <>
       <AppHeader user={user} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">{children}</main>
       <SiteFooter />
     </>
   );

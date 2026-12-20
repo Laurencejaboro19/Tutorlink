@@ -36,7 +36,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
       .limit(1);
     if (row) {
       items.push({ label: row.pkgTitle, detail: `with ${row.tutorName} · ${formatDateTime(row.booking.startsAt)} · ${row.booking.format}`, amount: row.booking.priceNgn });
-      if (Number(row.booking.creditAppliedNgn) > 0) items.push({ label: "TutorLink credit applied", amount: `-${row.booking.creditAppliedNgn}` });
+      if (Number(row.booking.creditAppliedNgn) > 0) items.push({ label: "TutorLink-NG credit applied", amount: `-${row.booking.creditAppliedNgn}` });
       backHref = payment.userId === user.id ? `/dashboard/bookings/${row.booking.id}` : `/admin/bookings/${row.booking.id}`;
     }
   } else if (payment.purpose === "subscription" && payment.subscriptionId) {
@@ -62,7 +62,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
   const subtotal = items.reduce((acc, i) => addNgn(acc, i.amount), "0.00");
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 print:max-w-none print:px-0 print:py-0">
+    <main id="main" className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 print:max-w-none print:px-0 print:py-0">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link href={backHref} className={buttonClass("ghost", "sm")}>
           ← Back
@@ -74,7 +74,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-ink-100 pb-5">
           <div>
             <Logo size={30} />
-            <p className="mt-2 text-xs text-ink-500">TutorLink · tutoring marketplace · Nigeria</p>
+            <p className="mt-2 text-xs text-ink-500">TutorLink-NG · tutoring marketplace · Nigeria</p>
           </div>
           <div className="text-right">
             <h1 id="receipt-title" className="text-xl font-bold text-ink-900">
@@ -156,7 +156,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
         )}
 
         <footer className="mt-6 border-t border-ink-100 pt-4 text-xs text-ink-500">
-          <p>All amounts in Nigerian naira (NGN). Payments are collected by Flutterwave on behalf of TutorLink. Processing fees are absorbed by the platform. Keep this receipt for your records; it is also available any time from your payments page.</p>
+          <p>All amounts in Nigerian naira (NGN). Payments are collected by Flutterwave on behalf of TutorLink-NG. Processing fees are absorbed by the platform. Keep this receipt for your records; it is also available any time from your payments page.</p>
           <p className="mt-1">
             Generated {formatDateTime(new Date())} · Payment ID {payment.id}
           </p>

@@ -55,7 +55,7 @@ export function MobileNav({ items, signedIn, logout }: { items: { href: string; 
         )}
       </button>
       {open && (
-        <div id="mobile-menu" className="fixed inset-x-0 top-16 bottom-0 z-50 overflow-y-auto border-t border-ink-100 bg-white px-4 py-4">
+        <div id="mobile-menu" className="fixed inset-x-0 top-16 bottom-0 z-50 overflow-y-auto border-t border-ink-100 bg-surface px-4 py-4">
           <nav className="flex flex-col gap-1" aria-label="Mobile">
             {items.map((i) => (
               <Link key={i.href + i.label} href={i.href} className="rounded-[var(--radius-md)] px-3 py-3 text-base font-medium text-ink-800 hover:bg-ink-100">

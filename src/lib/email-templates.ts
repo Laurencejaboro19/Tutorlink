@@ -1,3 +1,4 @@
+import { APP_NAME } from "./brand";
 import { appUrl } from "./email";
 import { categoryMeta, type CategoryKey } from "./notification-prefs";
 
@@ -12,7 +13,7 @@ import { categoryMeta, type CategoryKey } from "./notification-prefs";
  *   - every interpolated value is escaped and defaulted, so "undefined" can never render
  */
 
-export const ORG_NAME = "TutorLink";
+export const ORG_NAME = APP_NAME;
 const BRAND = "#024EA2";
 const TEAL = "#01A09C";
 const INK = "#1f2733";
@@ -63,7 +64,7 @@ function ctaLabel(href: string) {
   if (/\/bookings?/.test(href)) return "View the session";
   if (/\/earnings|\/payments|\/credits/.test(href)) return "View the details";
   if (/\/profile/.test(href)) return "Open your profile";
-  return "Open TutorLink";
+  return "Open TutorLink-NG";
 }
 
 export function renderNotificationEmail(input: NotificationEmailInput): RenderedEmail {

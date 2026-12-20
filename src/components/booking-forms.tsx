@@ -18,7 +18,7 @@ export function CancelBookingForm({ bookingId, role, quote, paid }: { bookingId:
     );
   }
   return (
-    <ActionForm action={cancelBookingAction} submitLabel="Confirm cancellation" submitVariant="danger" className="rounded-[var(--radius-md)] border border-red-200 p-4">
+    <ActionForm action={cancelBookingAction} submitLabel="Confirm cancellation" submitVariant="danger" className="rounded-[var(--radius-md)] border border-danger-200 p-4">
       <input type="hidden" name="bookingId" value={bookingId} />
       <input type="hidden" name="role" value={role} />
       {!paid ? (
@@ -61,7 +61,7 @@ export function ReportNoShowForm({ bookingId, role }: { bookingId: string; role:
     );
   }
   return (
-    <ActionForm action={reportNoShowAction} submitLabel="Submit report" submitVariant="danger" className="rounded-[var(--radius-md)] border border-amber-200 p-4">
+    <ActionForm action={reportNoShowAction} submitLabel="Submit report" submitVariant="danger" className="rounded-[var(--radius-md)] border border-warning-200 p-4">
       <input type="hidden" name="bookingId" value={bookingId} />
       <input type="hidden" name="role" value={role} />
       <p className="mb-3 text-sm text-ink-700">The session will be placed under review. Our team decides the outcome and any refund.</p>
@@ -119,7 +119,7 @@ export function ReviewForm({ bookingId }: { bookingId: string }) {
           {[1, 2, 3, 4, 5].map((n) => (
             <label key={n} className="cursor-pointer" onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)}>
               <input type="radio" name="rating" value={n} className="sr-only" checked={rating === n} onChange={() => setRating(n)} aria-label={`${n} star${n === 1 ? "" : "s"}`} />
-              <svg width="32" height="32" viewBox="0 0 20 20" className={n <= (hover || rating) ? "fill-amber-400" : "fill-ink-200"} aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 20 20" className={n <= (hover || rating) ? "fill-warning-400" : "fill-ink-200"} aria-hidden="true">
                 <path d="M10 1.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L10 14.9l-5.3 2.8 1.1-5.9L1.5 7.7l5.9-.8z" />
               </svg>
             </label>

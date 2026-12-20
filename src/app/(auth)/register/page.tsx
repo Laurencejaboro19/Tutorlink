@@ -13,7 +13,7 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
   const as = typeof sp.as === "string" ? sp.as : "";
   return (
     <>
-      <h1 className="text-2xl font-bold text-ink-900">{as === "tutor" ? "Start teaching on TutorLink" : "Create your account"}</h1>
+      <h1 className="text-2xl font-bold text-ink-900">{as === "tutor" ? "Start teaching on TutorLink-NG" : "Create your account"}</h1>
       <p className="mt-1 text-sm text-ink-500">
         {as === "tutor" ? "Set up your tutor profile, publish packages and get booked." : "Find trusted tutors, book sessions and earn rewards."}
       </p>

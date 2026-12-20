@@ -251,7 +251,7 @@ export function ChallengeForm({
         </div>
       </section>
 
-      <p className="text-sm text-ink-500">{directPublish ? "Your challenges publish immediately when you submit." : "Submitted challenges are reviewed by TutorLink before they go live. You will be notified either way."}</p>
+      <p className="text-sm text-ink-500">{directPublish ? "Your challenges publish immediately when you submit." : "Submitted challenges are reviewed by TutorLink-NG before they go live. You will be notified either way."}</p>
       <SubmitButtons isNew={!initial.id} canSubmitForReview />
     </ActionForm>
   );

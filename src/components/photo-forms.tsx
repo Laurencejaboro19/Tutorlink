@@ -15,7 +15,7 @@ function PhotoField({ id, label, help }: { id: string; label: string; help?: str
         name="photo"
         type="file"
         accept={IMAGE_ACCEPT}
-        className="block w-full min-h-[44px] cursor-pointer rounded-[var(--radius-md)] border border-ink-200 bg-white px-3 py-2 text-sm text-ink-700 file:mr-3 file:min-h-[32px] file:rounded-[var(--radius-sm)] file:border-0 file:bg-ink-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink-700"
+        className="block w-full min-h-[44px] cursor-pointer rounded-[var(--radius-md)] border border-ink-200 bg-surface px-3 py-2 text-sm text-ink-700 file:mr-3 file:min-h-[32px] file:rounded-[var(--radius-sm)] file:border-0 file:bg-ink-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink-700"
       />
       <FieldError name="photo" />
     </Field>

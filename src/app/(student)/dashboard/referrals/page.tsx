@@ -9,7 +9,7 @@ export default async function StudentReferralsPage() {
   const user = await requireStudent();
   return (
     <>
-      <PageHeader eyebrow="Student" title="Refer & earn" description="Invite friends to TutorLink and earn platform credit when they hit milestones." />
+      <PageHeader eyebrow="Student" title="Refer & earn" description="Invite friends to TutorLink-NG and earn platform credit when they hit milestones." />
       <ReferralsPanel userId={user.id} isTutor={user.isTutor} />
     </>
   );

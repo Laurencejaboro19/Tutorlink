@@ -197,7 +197,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
 
           {/* Commission explainer */}
           <Card>
-            <CardHeader title="Your commission rate" description={`You are on ${currentPlan.name}: ${Number(currentPlan.commissionPct)}% of each session goes to TutorLink.`} />
+            <CardHeader title="Your commission rate" description={`You are on ${currentPlan.name}: ${Number(currentPlan.commissionPct)}% of each session goes to TutorLink-NG.`} />
             <div className="px-5 pb-5">
               <table className="tl-table">
                 <thead>

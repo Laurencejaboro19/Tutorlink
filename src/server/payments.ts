@@ -63,7 +63,7 @@ export async function checkoutUrlFor(paymentId: string): Promise<string> {
   if (payment.checkoutUrl) return payment.checkoutUrl;
   const user = await db.query.users.findFirst({ where: eq(users.id, payment.userId) });
   if (!user) throw new DomainError("User not found.");
-  const title = payment.purpose === "booking" ? "TutorLink session" : "TutorLink subscription";
+  const title = payment.purpose === "booking" ? "TutorLink-NG session" : "TutorLink-NG subscription";
   const { link } = await initializePayment({
     txRef: payment.reference,
     amount: payment.amountNgn,

@@ -688,7 +688,7 @@ export async function cancelSubscriptionNow(actor: AdminActor, subscriptionId: s
     if (s.status === "cancelled" || s.status === "expired") throw new DomainError(`This subscription is already ${s.status}.`);
     await tx.update(subscriptions).set({ status: "cancelled", cancelledAt: new Date(), cancelAtPeriodEnd: false }).where(eq(subscriptions.id, s.id));
     await audit({ actorId: actor.id, actorRole: role, action: "admin.subscription.cancelled", targetType: "subscription", targetId: s.id, before: { status: s.status, endsAt: s.endsAt }, after: { status: "cancelled", reason } }, tx);
-    await notify({ userId: s.tutorId, type: "subscription.cancelled", title: "Your plan was cancelled by TutorLink", body: `${reason.trim()} Your packages and history are unchanged. Historical bookings keep the commission rate that applied when they were booked.`, href: "/tutor/subscription", dedupeKey: `notify:sub:${s.id}:admin_cancelled` }, tx);
+    await notify({ userId: s.tutorId, type: "subscription.cancelled", title: "Your plan was cancelled by TutorLink-NG", body: `${reason.trim()} Your packages and history are unchanged. Historical bookings keep the commission rate that applied when they were booked.`, href: "/tutor/subscription", dedupeKey: `notify:sub:${s.id}:admin_cancelled` }, tx);
   });
 }
 
@@ -976,7 +976,7 @@ export async function setReportStatus(actor: AdminActor, reportId: string, statu
     await tx.update(reports).set({ status, handledBy: actor.id, resolutionNote: note.trim() || r.resolutionNote, updatedAt: new Date() }).where(eq(reports.id, reportId));
     await audit({ actorId: actor.id, actorRole: role, action: "admin.report.status", targetType: "report", targetId: reportId, before: { status: r.status }, after: { status, note } }, tx);
     if (status !== "investigating") {
-      await notify({ userId: r.reporterId, type: "report.closed", title: status === "resolved" ? "Your report was resolved" : "Your report was reviewed", body: status === "resolved" ? "Thank you. We took action on the report you submitted." : "We reviewed your report and did not find a policy breach. Thank you for helping keep TutorLink safe.", href: "/notifications", dedupeKey: `report:closed:${reportId}` }, tx);
+      await notify({ userId: r.reporterId, type: "report.closed", title: status === "resolved" ? "Your report was resolved" : "Your report was reviewed", body: status === "resolved" ? "Thank you. We took action on the report you submitted." : "We reviewed your report and did not find a policy breach. Thank you for helping keep TutorLink-NG safe.", href: "/notifications", dedupeKey: `report:closed:${reportId}` }, tx);
     }
   });
 }

@@ -1,9 +1,13 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------
-   TutorLink design tokens — derived from the brand mark:
+   TutorLink-NG design tokens — derived from the brand mark:
    blue #024EA2 (student figure / left pages), teal #01A09C (tutor figure / right pages)
    ------------------------------------------------------------------ */
+/* Dark mode is class-based (html.dark), set before first paint by the inline theme script
+   in app/layout.tsx; "System" follows prefers-color-scheme live. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -31,7 +35,9 @@
   --color-teal-900: #053f3d;
 
   --color-ink-900: #0f1b2d;
+  --color-ink-800: #1c2a40;
   --color-ink-700: #2a3a52;
+  --color-ink-600: #445269;
   --color-ink-500: #5b6b82;
   --color-ink-400: #7d8a9e;
   --color-ink-300: #aeb8c6;
@@ -40,11 +46,21 @@
   --color-ink-50: #f6f8fb;
 
   --color-success-600: #15803d;
+  --color-success-200: #bbf7d0;
   --color-success-100: #dcfce7;
   --color-warning-600: #b45309;
+  --color-warning-200: #fde68a;
   --color-warning-100: #fef3c7;
+  --color-warning-400: #fbbf24;
+  --color-danger-700: #991b1b;
   --color-danger-600: #b91c1c;
+  --color-danger-300: #fca5a5;
+  --color-danger-200: #fecaca;
   --color-danger-100: #fee2e2;
+
+  /* Surfaces: page background, raised cards/panels, overlays */
+  --color-surface: #ffffff;
+  --color-canvas: #ffffff;
   --color-info-600: #024ea2;
   --color-info-100: #eaf2fb;
 
@@ -59,8 +75,80 @@
 
 :root {
   color-scheme: light;
-  --background: #ffffff;
+  --background: var(--color-canvas);
   --foreground: var(--color-ink-900);
+}
+
+/* ------------------------------------------------------------------
+   Dark theme — designed, not inverted. Neutrals become a blue-black scale so cards
+   (surface) sit visibly above the page (canvas); tints (50–200) become deep washes;
+   solid brand colours stay strong enough to carry white text; accent TEXT uses
+   lighter variants below so links and status words keep ≥4.5:1 contrast.
+   ------------------------------------------------------------------ */
+.dark {
+  color-scheme: dark;
+  --color-canvas: #0b1322;
+  --color-surface: #111b2e;
+
+  --color-ink-50: #152036;
+  --color-ink-100: #1d2a43;
+  --color-ink-200: #2b3a57;
+  --color-ink-300: #46546f;
+  --color-ink-400: #8592a8;
+  --color-ink-500: #a3afc2;
+  --color-ink-600: #bac4d3;
+  --color-ink-700: #cfd7e3;
+  --color-ink-800: #e1e7ef;
+  --color-ink-900: #f1f4f9;
+
+  --color-brand-50: #0f2547;
+  --color-brand-100: #15325e;
+  --color-brand-200: #1d4580;
+  --color-brand-300: #2c5fa6;
+  --color-brand-400: #4a84cf;
+  --color-brand-500: #6aa0e3;
+  --color-brand-600: #1f6bd1; /* solid: buttons, badges, CTA panels (white text 5.3:1) */
+  --color-brand-700: #a6c8f3;
+  --color-brand-800: #1a5cb5;
+  --color-brand-900: #dfeafb;
+
+  --color-teal-50: #08302f;
+  --color-teal-100: #0b403e;
+  --color-teal-200: #0f5654;
+  --color-teal-300: #17807c;
+  --color-teal-400: #22a7a2;
+  --color-teal-600: #2cc2bd;
+  --color-teal-700: #6fd9d4;
+
+  --color-success-100: #0f2e1c;
+  --color-success-200: #1b4a2e;
+  --color-warning-100: #33240a;
+  --color-warning-200: #5a3f10;
+  --color-danger-100: #3a1414;
+  --color-danger-200: #5c2020;
+  --color-danger-600: #dc3a3f;
+  --color-danger-700: #b72f33;
+  --color-info-100: #0f2547;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 10px 30px -12px rgba(0, 0, 0, 0.7);
+}
+
+/* Accent text on dark backgrounds: unlayered, so it wins over the utility layer. */
+.dark :is(.text-brand-600, .text-info-600) { color: #86b6f0; }
+.dark :is(.hover\:text-brand-600:hover, .hover\:text-brand-700:hover) { color: #a6c8f3; }
+.dark .text-danger-600 { color: #f38b8b; }
+.dark .text-success-600 { color: #5ad68a; }
+.dark .text-warning-600 { color: #f5c25b; }
+.dark .text-brand-100 { color: #c4dbf7; }
+.dark .fill-ink-200 { fill: #2b3a57; }
+
+/* Theme switches animate colours briefly, never on first paint (class added by script). */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, fill 200ms ease !important;
 }
 
 html,
@@ -85,7 +173,7 @@ body {
 
 /* Form controls */
 .tl-input {
-  @apply block w-full rounded-[var(--radius-md)] border border-ink-200 bg-white px-3.5 py-2.5 text-[15px] text-ink-900 placeholder:text-ink-400 shadow-none transition-colors;
+  @apply block w-full rounded-[var(--radius-md)] border border-ink-200 bg-surface px-3.5 py-2.5 text-[15px] text-ink-900 placeholder:text-ink-400 shadow-none transition-colors;
   min-height: 44px;
 }
 .tl-input:hover {
@@ -122,7 +210,7 @@ select.tl-input {
 
 /* Cards */
 .tl-card {
-  @apply rounded-[var(--radius-lg)] border border-ink-100 bg-white;
+  @apply rounded-[var(--radius-lg)] border border-ink-100 bg-surface;
   box-shadow: var(--shadow-card);
 }
 
@@ -153,3 +241,57 @@ select.tl-input {
 .tl-prose p + p {
   margin-top: 0.75rem;
 }
+
+/* ------------------------------------------------------------------
+   Motion: short, purposeful, and off when the user asks for reduced motion
+   (the global rule above shortens every animation to ~0).
+   ------------------------------------------------------------------ */
+@keyframes tl-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes tl-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tl-pop {
+  0% { opacity: 0; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes tl-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -14px, 0); }
+}
+.animate-rise { animation: tl-rise 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-fade { animation: tl-fade 300ms ease-out both; }
+.animate-pop { animation: tl-pop 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.tl-stagger > * { animation: tl-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.tl-stagger > *:nth-child(2) { animation-delay: 60ms; }
+.tl-stagger > *:nth-child(3) { animation-delay: 120ms; }
+.tl-stagger > *:nth-child(4) { animation-delay: 180ms; }
+.tl-stagger > *:nth-child(5) { animation-delay: 240ms; }
+.tl-stagger > *:nth-child(n + 6) { animation-delay: 300ms; }
+
+/* Interactive cards: lift on hover/focus for pointer devices only */
+@media (hover: hover) {
+  .tl-card-hover { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+  .tl-card-hover:hover, .tl-card-hover:focus-within {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-pop);
+    border-color: var(--color-brand-200);
+  }
+}
+
+/* Soft animated background blobs for hero sections (decorative, aria-hidden) */
+.tl-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(48px);
+  opacity: 0.45;
+  animation: tl-float 12s ease-in-out infinite;
+  pointer-events: none;
+}
+.dark .tl-blob { opacity: 0.25; }
+
+/* Page content fades in on navigation */
+#main { animation: tl-fade 240ms ease-out both; }

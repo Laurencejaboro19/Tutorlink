@@ -61,7 +61,7 @@ export function RoleStep() {
   ] as const;
   return (
     <>
-      <h1 className="text-xl font-bold text-ink-900">How will you use TutorLink?</h1>
+      <h1 className="text-xl font-bold text-ink-900">How will you use TutorLink-NG?</h1>
       <p className="mt-2 text-sm text-ink-600">You can add the other role later from your account settings.</p>
       <ActionForm action={setRoleAction} className="mt-6" submitLabel="Continue">
         <div className="grid gap-3" role="radiogroup" aria-label="Account type">

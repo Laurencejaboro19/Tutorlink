@@ -227,9 +227,9 @@ export async function executePayout(adminId: string, payoutId: string) {
       bankCode: bank.bankCode,
       accountNumber,
       amount: p.amountNgn,
-      narration: `TutorLink payout ${p.reference}`,
+      narration: `TutorLink-NG payout ${p.reference}`,
       reference: p.reference,
-      beneficiaryName: bank.accountName || tutor?.fullName || "TutorLink tutor",
+      beneficiaryName: bank.accountName || tutor?.fullName || "TutorLink-NG tutor",
     });
     return db.transaction(async (tx) => {
       const [locked] = await tx.select().from(payouts).where(eq(payouts.id, p.id)).for("update");

@@ -6,7 +6,7 @@ export default async function PublicLayout({ children }: { children: React.React
   return (
     <>
       <AppHeader user={user} />
-      <div className="flex flex-1 flex-col">{children}</div>
+      <main id="main" className="flex flex-1 flex-col">{children}</main>
       <SiteFooter />
     </>
   );

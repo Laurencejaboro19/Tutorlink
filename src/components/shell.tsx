@@ -3,9 +3,11 @@ import type { ReactNode } from "react";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
-import type { CurrentUser } from "@/lib/auth";
+import { getCurrentUser, type CurrentUser } from "@/lib/auth";
+import { APP_NAME } from "@/lib/brand";
 import { logoutAction } from "@/server/auth-actions";
 import { MobileNav, NavLink } from "./nav-client";
+import { ThemeSelector, ThemeSync, type ThemePref } from "./theme";
 import { Avatar, Logo, buttonClass } from "./ui";
 
 export type NavItem = { href: string; label: string; icon?: ReactNode; exact?: boolean };
@@ -66,9 +68,11 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
       ]
     : [];
   return (
-    <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
+    <>
+    {user && <ThemeSync serverPref={user.themePref as ThemePref} />}
+    <header className="sticky top-0 z-40 border-b border-ink-100 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href={user ? (user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : "/") : "/"} className="shrink-0" aria-label="TutorLink home">
+        <Link href={user ? (user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : "/") : "/"} className="shrink-0" aria-label={`${APP_NAME} home`}>
           <Logo size={34} />
         </Link>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
@@ -137,17 +141,19 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
         </div>
       </div>
     </header>
+    </>
   );
 }
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const user = await getCurrentUser();
   return (
     <footer className="mt-auto border-t border-ink-100 bg-ink-50">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-4">
         <div className="md:col-span-2">
           <Logo size={30} />
           <p className="mt-3 max-w-sm text-sm text-ink-500">
-            Trusted tutors near you, and online. TutorLink is built in Nigeria for students, parents and tutors who take learning seriously.
+            Trusted tutors near you, and online. {APP_NAME} is built in Nigeria for students, parents and tutors who take learning seriously.
           </p>
         </div>
         <div>
@@ -170,7 +176,12 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
-      <div className="border-t border-ink-100 py-4 text-center text-xs text-ink-400">© {new Date().getFullYear()} TutorLink. All rights reserved.</div>
+      <div className="border-t border-ink-100">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-4 sm:flex-row sm:px-6">
+          <p className="text-xs text-ink-400">© {new Date().getFullYear()} {APP_NAME}. All rights reserved.</p>
+          <ThemeSelector signedIn={!!user} compact />
+        </div>
+      </div>
     </footer>
   );
 }
@@ -189,7 +200,7 @@ export function Workspace({ nav, children, title }: { nav: NavItem[]; children: 
           ))}
         </nav>
       </aside>
-      <main className="min-w-0 flex-1">{children}</main>
+      <main id="main" className="min-w-0 flex-1">{children}</main>
     </div>
   );
 }

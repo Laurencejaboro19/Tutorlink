@@ -159,7 +159,7 @@ function Play({ challenge, payload, onDone }: { challenge: ChallengeMeta; payloa
 
   return (
     <div className="space-y-5">
-      <div className={cn("sticky top-16 z-30 -mx-4 flex items-center justify-between gap-3 border-b bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-[var(--radius-md)] sm:border", low ? "border-amber-300" : "border-ink-100")}>
+      <div className={cn("sticky top-16 z-30 -mx-4 flex items-center justify-between gap-3 border-b bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-[var(--radius-md)] sm:border", low ? "border-amber-300" : "border-ink-100")}>
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Time left</p>
           <p className={cn("font-mono text-2xl font-bold tabular-nums", low ? "text-warning-600" : "text-ink-900")} aria-live={low ? "assertive" : "off"} aria-atomic="true">

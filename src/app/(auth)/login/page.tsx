@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {sp.reset === "1" && <Alert tone="success" className="mt-4">Your password was updated. Sign in with the new one.</Alert>}
       <LoginForm next={next} />
       <p className="mt-6 text-center text-sm text-ink-600">
-        New to TutorLink?{" "}
+        New to TutorLink-NG?{" "}
         <Link href="/register" className="font-semibold text-brand-600 hover:underline">
           Create an account
         </Link>

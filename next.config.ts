@@ -1,5 +1,31 @@
 import type { NextConfig } from "next";
 
+/**
+ * Content Security Policy. Scripts and styles are limited to our own origin; 'unsafe-inline'
+ * is required for Next's inline RSC payload and the theme boot script (no nonce middleware is
+ * used — auth is enforced in layouts/actions). No third-party script hosts are allowed at all.
+ * Payments leave the site by top-level redirect to Flutterwave, so it is allowed as a form and
+ * navigation target only.
+ */
+const isDev = process.env.NODE_ENV !== "production";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self' data:",
+  `connect-src 'self' https://*.flutterwave.com${isDev ? " ws: wss:" : ""}`,
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://*.flutterwave.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  ...((process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https:") ? ["upgrade-insecure-requests"] : []),
+].join("; ");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -21,12 +47,22 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // Camera on our own origin only (identity check); never microphone/location/payment APIs.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+          { key: "X-DNS-Prefetch-Control", value: "off" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
         ],
+      },
+      {
+        // Private areas and API responses must never be cached by shared proxies.
+        source: "/(api|admin|account|dashboard|tutor|guardian|messages|support|verify|receipts|notifications)(.*)",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
     ];
   },

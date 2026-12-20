@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@/lib/brand";
 import Link from "next/link";
 import { LegalPage } from "../legal-page";
 
@@ -13,7 +14,7 @@ export default function SafetyPage() {
         <li>Keep payments on the platform — that is what makes refunds and dispute handling possible.</li>
       </ul>
       <h2>Reporting a problem</h2>
-      <p>Every booking, profile, challenge and review has a &ldquo;Report&rdquo; action. Reports go to the moderation team, are logged, and are never shown publicly. Urgent safety concerns: contact the police first, then email safety@tutorlink.ng.</p>
+      <p>Every booking, profile, challenge and review has a &ldquo;Report&rdquo; action. Reports go to the moderation team, are logged, and are never shown publicly. Urgent safety concerns: contact the police first, then {SUPPORT_EMAIL ? <>email {SUPPORT_EMAIL}</> : <>open <Link href="/support">Help &amp; support</Link> and choose &ldquo;Safety concern&rdquo;</>}.</p>
       <h2>Disputes and refunds</h2>
       <p>If a session did not happen or was materially different from what was booked, open a dispute from the booking within 48 hours. The payment is held until the dispute is resolved by the finance team.</p>
       <p>

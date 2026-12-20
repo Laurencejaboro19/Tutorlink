@@ -36,7 +36,7 @@ export default async function PaymentCallbackPage({ searchParams }: PageProps<"/
   return (
     <>
       <AppHeader user={user} />
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 py-12 sm:px-6">
+      <main id="main" className="mx-auto w-full max-w-lg flex-1 px-4 py-12 sm:px-6">
         <div className="tl-card p-6 sm:p-8">
           <h1 className="text-2xl font-bold text-ink-900">Payment status</h1>
           {!payment ? (

@@ -24,7 +24,7 @@ export default async function ReportPage({ searchParams }: PageProps<"/report">)
         <Alert tone="success">Report reference: {sent.slice(0, 8)}</Alert>
         <div className="mt-6">
           <Link href="/" className={buttonClass("outline", "md")}>
-            Back to TutorLink
+            Back to TutorLink-NG
           </Link>
         </div>
       </>

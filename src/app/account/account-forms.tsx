@@ -89,7 +89,7 @@ export function AccountForms({
           </Field>
         </ActionForm>
       </Card>
-      <Card className="border-red-200">
+      <Card className="border-danger-200">
         <CardHeader title="Delete account" description="Personal details are removed; booking and payment records are kept for legal and accounting reasons (NDPA retention)." />
         <ActionForm action={deleteAccountAction} className="space-y-4 px-5 pb-5" submitLabel="Delete my account" submitVariant="danger">
           <Field label="Confirm with your password" name="password" required>

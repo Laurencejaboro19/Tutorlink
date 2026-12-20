@@ -11,11 +11,11 @@ type Variant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const variantClass: Record<Variant, string> = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800 disabled:bg-brand-300",
-  secondary: "bg-teal-500 text-white hover:bg-teal-600 active:bg-teal-700 disabled:bg-teal-200",
-  outline: "border border-ink-200 bg-white text-ink-900 hover:border-ink-300 hover:bg-ink-50 disabled:text-ink-400",
+  primary: "bg-brand-600 text-white hover:bg-brand-800 active:brightness-90 disabled:opacity-50",
+  secondary: "bg-teal-500 text-white hover:brightness-110 active:brightness-95 disabled:opacity-50",
+  outline: "border border-ink-200 bg-surface text-ink-900 hover:border-ink-300 hover:bg-ink-50 disabled:text-ink-400",
   ghost: "text-ink-700 hover:bg-ink-100 disabled:text-ink-400",
-  danger: "bg-danger-600 text-white hover:bg-red-800 disabled:bg-red-300",
+  danger: "bg-danger-600 text-white hover:bg-danger-700 disabled:bg-danger-300 disabled:text-white/80",
 };
 const sizeClass: Record<Size, string> = {
   sm: "h-9 px-3 text-sm rounded-[var(--radius-sm)]",
@@ -199,9 +199,9 @@ export function Alert({ tone = "info", title, children, className }: { tone?: To
     neutral: "border-ink-200",
     brand: "border-brand-200",
     teal: "border-teal-200",
-    success: "border-green-200",
-    warning: "border-amber-200",
-    danger: "border-red-200",
+    success: "border-success-200",
+    warning: "border-warning-200",
+    danger: "border-danger-200",
     info: "border-brand-200",
   };
   return (
@@ -295,6 +295,7 @@ export function Logo({ size = 36, withWordmark = true, className }: { size?: num
         <span className="font-display text-lg font-bold tracking-tight">
           <span className="text-brand-600">Tutor</span>
           <span className="text-teal-500">Link</span>
+          <span className="ml-0.5 align-super text-[0.6em] font-extrabold tracking-wide text-ink-500">NG</span>
         </span>
       )}
     </span>
@@ -307,7 +308,7 @@ export function StarRating({ value, count, size = 14 }: { value: number; count?:
     <span className="inline-flex items-center gap-1 text-sm text-ink-700" aria-label={`${value.toFixed(1)} out of 5 stars${count !== undefined ? `, ${count} reviews` : ""}`}>
       <span className="inline-flex" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((i) => (
-          <svg key={i} width={size} height={size} viewBox="0 0 20 20" className={i <= rounded ? "fill-amber-400" : "fill-ink-200"}>
+          <svg key={i} width={size} height={size} viewBox="0 0 20 20" className={i <= rounded ? "fill-warning-400" : "fill-ink-200"}>
             <path d="M10 1.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L10 14.9l-5.3 2.8 1.1-5.9L1.5 7.7l5.9-.8z" />
           </svg>
         ))}

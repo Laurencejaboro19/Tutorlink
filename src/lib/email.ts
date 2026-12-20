@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "./brand";
 
 /**
  * Email delivery. Providers, in order of preference:
@@ -27,7 +28,7 @@ export function emailProviderConfigured() {
 }
 
 export async function sendEmail(opts: { to: string; subject: string; html: string; text: string; debugLink?: string }): Promise<SentEmail> {
-  const from = process.env.EMAIL_FROM ?? "TutorLink <no-reply@tutorlink.ng>";
+  const from = process.env.EMAIL_FROM ?? `${APP_NAME} <no-reply@localhost>`;
   const debugLink = debugLinksAllowed() ? opts.debugLink : undefined;
 
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {

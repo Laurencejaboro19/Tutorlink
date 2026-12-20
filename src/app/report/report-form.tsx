@@ -6,7 +6,7 @@ import { createReportAction } from "@/server/report-actions";
 
 const REASONS = [
   { value: "harassment", label: "Harassment or abusive behaviour" },
-  { value: "fraud", label: "Fraud, scam or payment outside TutorLink" },
+  { value: "fraud", label: "Fraud, scam or payment outside TutorLink-NG" },
   { value: "no_show", label: "Did not show up for a session" },
   { value: "unsafe", label: "Safety concern" },
   { value: "inappropriate_content", label: "Inappropriate content" },

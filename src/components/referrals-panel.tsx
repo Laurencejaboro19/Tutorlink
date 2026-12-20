@@ -23,7 +23,7 @@ function appUrl() {
 export async function ReferralsPanel({ userId, isTutor }: { userId: string; isTutor: boolean }) {
   const [summary, s] = await Promise.all([referralSummary(userId), getSettings(["referral.student_verified_ngn", "referral.student_first_session_ngn", "referral.tutor_paid_upgrade_ngn", "referral.tutor_five_sessions_ngn", "referral.min_qualifying_session_ngn", "referral.credit_expiry_days"])]);
   const link = `${appUrl()}/register?ref=${summary.code}`;
-  const message = `Join me on TutorLink — verified tutors near you and online, plus daily challenges with rewards. Sign up with my link: ${link}`;
+  const message = `Join me on TutorLink-NG — verified tutors near you and online, plus daily challenges with rewards. Sign up with my link: ${link}`;
   const whatsapp = `https://wa.me/?text=${encodeURIComponent(message)}`;
   const eventsByReferral = new Map<string, typeof summary.events>();
   for (const e of summary.events) eventsByReferral.set(e.referralId, [...(eventsByReferral.get(e.referralId) ?? []), e]);

@@ -37,7 +37,7 @@ export default async function StudentPaymentsPage({ searchParams }: PageProps<"/
 
   return (
     <>
-      <PageHeader eyebrow="Student" title="Payments" description="Every payment you have started, with its verified status from Flutterwave. A redirect back to TutorLink never counts as proof of payment." />
+      <PageHeader eyebrow="Student" title="Payments" description="Every payment you have started, with its verified status from Flutterwave. A redirect back to TutorLink-NG never counts as proof of payment." />
 
       <Card>
         <CardHeader title="Payment history" description={`${total} payment${total === 1 ? "" : "s"}`} />

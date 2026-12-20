@@ -34,7 +34,7 @@ export function BookingTimeline({ booking }: { booking: Booking }) {
       <ol className="px-5 pb-5">
         {steps.map((s, i) => (
           <li key={i} className="relative flex gap-3 pb-4 last:pb-0">
-            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${s.done ? "bg-teal-500 text-white" : "border border-ink-300 bg-white text-ink-400"}`} aria-hidden="true">
+            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${s.done ? "bg-teal-500 text-white" : "border border-ink-300 bg-surface text-ink-400"}`} aria-hidden="true">
               {s.done ? "✓" : i + 1}
             </span>
             <div className="min-w-0">

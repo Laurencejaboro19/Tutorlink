@@ -39,7 +39,7 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
       <PageHeader
         eyebrow={isToday ? "Today" : formatDate(day)}
         title={isToday ? "Daily challenges" : `Challenges for ${formatDate(day)}`}
-        description={isToday ? "New quizzes every day, set by tutors and reviewed by TutorLink. Answers are checked on our servers and only your best attempt per challenge counts for the leaderboard." : "This day has closed. Scores shown are your best submitted attempts."}
+        description={isToday ? "New quizzes every day, set by tutors and reviewed by TutorLink-NG. Answers are checked on our servers and only your best attempt per challenge counts for the leaderboard." : "This day has closed. Scores shown are your best submitted attempts."}
         action={
           <div className="flex flex-wrap gap-2">
             {isToday ? (
@@ -125,7 +125,7 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
       {cards.length === 0 ? (
         <EmptyState
           title={isToday ? "No challenges published yet today" : "No challenges on this day"}
-          description={isToday ? "Tutors schedule challenges a day ahead and TutorLink reviews them. Check back later or try clearing the filters." : "Try another day or clear the filters."}
+          description={isToday ? "Tutors schedule challenges a day ahead and TutorLink-NG reviews them. Check back later or try clearing the filters." : "Try another day or clear the filters."}
           action={
             user?.isTutor ? (
               <ButtonLink href="/tutor/challenges/new" variant="secondary">

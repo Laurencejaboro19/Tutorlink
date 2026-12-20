@@ -84,3 +84,18 @@ export async function removeAvatarAction(): Promise<R> {
     return toActionError(e);
   }
 }
+
+const themeSchema = z.enum(["light", "dark", "system"]);
+
+/** Saves the appearance choice to the account so other devices follow it. */
+export async function saveThemePreferenceAction(pref: string): Promise<R> {
+  try {
+    const user = await assertUser();
+    const parsed = themeSchema.safeParse(pref);
+    if (!parsed.success) return fail("Unknown theme.");
+    if (user.themePref !== parsed.data) await db.update(users).set({ themePref: parsed.data, updatedAt: new Date() }).where(eq(users.id, user.id));
+    return succeed(undefined);
+  } catch (e) {
+    return toActionError(e);
+  }
+}

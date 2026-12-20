@@ -6,6 +6,7 @@ import { effectivePrefs } from "@/lib/notification-prefs";
 import { listStates, locationLabel } from "@/server/reference";
 import { AvatarForms } from "@/components/photo-forms";
 import { AccountForms } from "./account-forms";
+import { ThemeSelector } from "@/components/theme";
 
 export const metadata = { title: "Account settings" };
 
@@ -15,13 +16,19 @@ export default async function AccountPage() {
   return (
     <>
       <AppHeader user={user} />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
+      <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
         <PageHeader title="Account settings" description={user.email} />
         <div className="space-y-6">
           <Card id="photo">
-            <CardHeader title="Profile photo" description="Shown next to your name across TutorLink, including your public tutor profile and your bookings." />
+            <CardHeader title="Profile photo" description="Shown next to your name across TutorLink-NG, including your public tutor profile and your bookings." />
             <div className="px-5 pb-5">
               <AvatarForms name={user.displayName ?? user.fullName} avatarUrl={user.avatarUrl} />
+            </div>
+          </Card>
+          <Card id="appearance">
+            <CardHeader title="Appearance" description="Light, dark, or follow your device. Saved to your account, so your other devices use it too." />
+            <div className="px-5 pb-5">
+              <ThemeSelector signedIn />
             </div>
           </Card>
           <Card>

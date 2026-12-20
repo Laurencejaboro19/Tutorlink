@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { SUPPORT_EMAIL } from "@/lib/brand";
 import { LegalPage } from "../legal-page";
 
 export const metadata = { title: "Terms of service" };
@@ -5,7 +7,7 @@ export const metadata = { title: "Terms of service" };
 export default function TermsPage() {
   return (
     <LegalPage title="Terms of service" updated="October 2026">
-      <p>These terms govern use of TutorLink (&ldquo;the platform&rdquo;), a marketplace that connects learners with independent tutors in Nigeria. By creating an account you agree to them. TutorLink is a marketplace: tutors are independent providers, not employees of TutorLink.</p>
+      <p>These terms govern use of TutorLink-NG (&ldquo;the platform&rdquo;), a marketplace that connects learners with independent tutors in Nigeria. By creating an account you agree to them. TutorLink-NG is a marketplace: tutors are independent providers, not employees of TutorLink-NG.</p>
       <h2>Accounts</h2>
       <ul>
         <li>You must be 18 or older to hold an account. A parent or guardian may book sessions on behalf of a learner under 18 and remains responsible for that learner&apos;s participation and safety.</li>
@@ -30,9 +32,9 @@ export default function TermsPage() {
       <h2>Prohibited conduct</h2>
       <p>Harassment, discrimination, off-platform payment solicitation designed to avoid commission, impersonation, sharing of answer keys, scraping, and any unlawful activity are prohibited.</p>
       <h2>Liability</h2>
-      <p>To the extent permitted by Nigerian law, TutorLink is not liable for the conduct of tutors or learners, for lesson outcomes, or for indirect losses. Nothing here limits liability that cannot be limited by law.</p>
+      <p>To the extent permitted by Nigerian law, TutorLink-NG is not liable for the conduct of tutors or learners, for lesson outcomes, or for indirect losses. Nothing here limits liability that cannot be limited by law.</p>
       <h2>Changes and contact</h2>
-      <p>We may update these terms; material changes will be notified in-app. Questions: support@tutorlink.ng.</p>
+      <p>We may update these terms; material changes will be notified in-app. Questions: {SUPPORT_EMAIL ? SUPPORT_EMAIL : <Link href="/support">Help &amp; support</Link>}.</p>
     </LegalPage>
   );
 }

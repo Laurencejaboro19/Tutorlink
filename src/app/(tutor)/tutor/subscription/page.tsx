@@ -38,7 +38,7 @@ function statusLabel(s: SubStatus): { label: string; tone: Tone } {
 }
 
 function sourceLabel(s: SubSource) {
-  return s === "paid" ? "Paid" : s === "promotional" ? "Reward (promotional)" : "Granted by TutorLink";
+  return s === "paid" ? "Paid" : s === "promotional" ? "Reward (promotional)" : "Granted by TutorLink-NG";
 }
 
 export default async function SubscriptionPage({ searchParams }: PageProps<"/tutor/subscription">) {
@@ -226,7 +226,7 @@ export default async function SubscriptionPage({ searchParams }: PageProps<"/tut
             <strong>Expiry never removes packages.</strong> Packages above the Free limit of {freeLimit} stay published until you unpublish one yourself; you simply cannot publish new ones past the limit.
           </li>
           <li>Each session keeps the commission rate that applied when it was booked, whatever plan you move to later.</li>
-          <li>Benefits only start after Flutterwave verifies the payment. A redirect back to TutorLink is not proof of payment.</li>
+          <li>Benefits only start after Flutterwave verifies the payment. A redirect back to TutorLink-NG is not proof of payment.</li>
         </ul>
       </Card>
 

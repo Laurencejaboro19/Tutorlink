@@ -96,7 +96,7 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
 
       {!user ? (
         <Alert tone="brand" title="Sign in to start this challenge">
-          <p className="mb-3">You need a TutorLink account to attempt challenges. It is free.</p>
+          <p className="mb-3">You need a TutorLink-NG account to attempt challenges. It is free.</p>
           <div className="flex flex-wrap gap-2">
             <ButtonLink href={`/login?next=/challenges/${card.id}`} size="sm">
               Sign in

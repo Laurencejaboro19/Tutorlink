@@ -10,6 +10,7 @@ export async function GET() {
     await db.execute(sql`select 1`);
     return NextResponse.json({ ok: true, db: "up", payments: flutterwaveConfigured() ? flutterwaveMode() : "unconfigured", time: new Date().toISOString() });
   } catch (e) {
-    return NextResponse.json({ ok: false, db: "down", error: e instanceof Error ? e.message : "unknown" }, { status: 503 });
+    console.error("health check: database unreachable", e);
+    return NextResponse.json({ ok: false, db: "down" }, { status: 503 });
   }
 }

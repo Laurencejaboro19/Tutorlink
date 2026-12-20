@@ -56,7 +56,7 @@ export default async function EditChallengePage({ params }: PageProps<"/tutor/ch
       )}
       {c.status === "in_review" && (
         <Alert tone="warning" title="In review" className="mb-6">
-          TutorLink is reviewing this challenge. It is read-only until a decision is made. You will be notified.
+          TutorLink-NG is reviewing this challenge. It is read-only until a decision is made. You will be notified.
         </Alert>
       )}
       {c.status === "published" && (

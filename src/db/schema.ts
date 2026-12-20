@@ -191,6 +191,8 @@ export const users = pgTable(
     // Which notification categories also go out by email. See lib/notification-prefs.ts
     // for the categories and defaults; an absent key means "use the default".
     emailPrefs: jsonb("email_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
+    // Appearance: "light" | "dark" | "system". Synced to the browser so it follows the user across devices.
+    themePref: varchar("theme_pref", { length: 8 }).notNull().default("system"),
     referredByUserId: uuid("referred_by_user_id"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),

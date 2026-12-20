@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { SUPPORT_EMAIL } from "@/lib/brand";
 import { LegalPage } from "../legal-page";
 
 export const metadata = { title: "Privacy notice" };
@@ -5,7 +7,7 @@ export const metadata = { title: "Privacy notice" };
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy notice" updated="October 2026">
-      <p>This notice explains how TutorLink collects and uses personal data, in line with the Nigeria Data Protection Act 2023 (NDPA). This is our operational notice; it does not constitute a legal compliance certification.</p>
+      <p>This notice explains how TutorLink-NG collects and uses personal data, in line with the Nigeria Data Protection Act 2023 (NDPA). This is our operational notice; it does not constitute a legal compliance certification.</p>
       <h2>What we collect</h2>
       <ul>
         <li>Account data: name, email, phone, password hash, location (state, LGA, city).</li>
@@ -24,7 +26,7 @@ export default function PrivacyPage() {
       <h2>Retention and deletion</h2>
       <p>You can delete your account from Settings. Personal details are removed immediately; booking and financial records are retained for accounting and legal purposes (up to 7 years) in minimised form.</p>
       <h2>Your rights</h2>
-      <p>You may request access, correction, deletion or restriction of your data by emailing privacy@tutorlink.ng. We respond within the timelines required by the NDPA.</p>
+      <p>You may request access, correction, deletion or restriction of your data {SUPPORT_EMAIL ? <> by emailing {SUPPORT_EMAIL}</> : <> through <Link href="/support">Help &amp; support</Link> (category &ldquo;Account&rdquo;)</>}. We respond within the timelines required by the NDPA.</p>
       <h2>Minors</h2>
       <p>Accounts are for adults. Where a guardian books for a learner under 18, we collect only the information needed to deliver the session and apply additional safeguarding review to reports involving minors.</p>
     </LegalPage>
