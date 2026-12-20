@@ -18,6 +18,7 @@ import {
   referralEvents,
   referrals,
   refunds,
+  messages,
   reports,
   reviews,
   sessions,
@@ -953,6 +954,7 @@ export type ResolvedTarget =
   | { type: "booking"; href: string; label: string; booking: { id: string; status: string; studentId: string; tutorId: string; startsAt: Date } }
   | { type: "challenge"; href: string; label: string; challenge: { id: string; title: string; status: string; creatorId: string } }
   | { type: "review"; href: string; label: string; review: { id: string; rating: number; comment: string | null; status: string; tutorId: string; studentId: string } }
+  | { type: "message"; href: string; label: string }
   | { type: "missing"; href: null; label: string };
 
 export async function resolveTarget(type: string, id: string): Promise<ResolvedTarget> {
@@ -971,6 +973,11 @@ export async function resolveTarget(type: string, id: string): Promise<ResolvedT
   if (type === "review") {
     const r = await db.query.reviews.findFirst({ where: eq(reviews.id, id) });
     return r ? { type: "review", href: `/admin/bookings/${r.bookingId}`, label: `${r.rating}★ review`, review: { id: r.id, rating: r.rating, comment: r.comment, status: r.status, tutorId: r.tutorId, studentId: r.studentId } } : { type: "missing", href: null, label: "Review not found" };
+  }
+  if (type === "message") {
+    const [m] = await db.select({ conversationId: messages.conversationId, body: messages.body }).from(messages).where(eq(messages.id, id)).limit(1);
+    // The link opens the reported conversation; that page checks chat.investigate and audits the read.
+    return m ? { type: "message", href: `/admin/chats/${m.conversationId}`, label: "Chat message (open the conversation to read it)" } : { type: "missing", href: null, label: "Message not found" };
   }
   return { type: "missing", href: null, label: "Unknown target type" };
 }

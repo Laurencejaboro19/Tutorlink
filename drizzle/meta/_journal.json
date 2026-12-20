@@ -57,6 +57,13 @@
       "when": 1797783199369,
       "tag": "0007_catalogue_guardians_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797797311021,
+      "tag": "0008_chat_offers_support",
+      "breakpoints": true
     }
   ]
 }

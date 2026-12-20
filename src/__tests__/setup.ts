@@ -9,6 +9,12 @@ import "./env";
 import { afterAll, beforeAll } from "vitest";
 
 const NON_REFERENCE_TABLES = [
+  "support_messages",
+  "support_tickets",
+  "conversation_reads",
+  "messages",
+  "price_offers",
+  "conversations",
   "verification_requests",
   "learner_guardians",
   "learners",

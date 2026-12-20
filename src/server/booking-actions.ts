@@ -34,6 +34,7 @@ const createSchema = z.object({
   studentNote: z.string().trim().max(1000).optional().or(z.literal("")),
   useCredits: z.string().optional(),
   learnerId: z.union([z.literal(""), uuidSchema]).optional(),
+  agreementId: z.union([z.literal(""), uuidSchema]).optional(),
 });
 
 export async function createBookingAction(_prev: R, formData: FormData): Promise<R> {
@@ -62,6 +63,7 @@ export async function createBookingAction(_prev: R, formData: FormData): Promise
     if (learnerId) await assertGuardianOf(user.id, learnerId);
     const { booking, payment } = await createBooking({
       learnerId,
+      agreementId: d.agreementId || null,
       studentId: user.id,
       packageId: d.packageId,
       startsAt: new Date(d.startsAt),

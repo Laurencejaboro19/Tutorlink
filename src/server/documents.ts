@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { documents } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -158,6 +158,12 @@ export async function uploadDocument({ ownerId, kind, file }: { ownerId: string;
 /* Read                                                                */
 /* ------------------------------------------------------------------ */
 
+/** A chat attachment is visible to both people in the conversation it was sent in. */
+async function isChatParticipantFor(documentId: string, userId: string): Promise<boolean> {
+  const r = await db.execute(sql`select 1 from messages m join conversations c on c.id = m.conversation_id where m.attachment_doc_id = ${documentId} and (c.tutor_id = ${userId} or c.client_id = ${userId}) limit 1`);
+  return r.rows.length > 0;
+}
+
 function canReview(viewer: Viewer): boolean {
   return (viewer.permissions ?? effectivePermissions(viewer.adminRole)).has("documents.view");
 }
@@ -201,10 +207,11 @@ export async function openDocumentForViewer(documentId: string, viewer: Viewer):
   const row = await loadRow(documentId);
   if (!row) throw new DomainError("Document not found.", "not_found");
   const isOwner = row.ownerId === viewer.id;
-  if (!isOwner && !canReview(viewer)) throw new AuthError("You cannot view this document.");
+  const chatPeer = !isOwner && row.kind === "chat_attachment" && (await isChatParticipantFor(documentId, viewer.id));
+  if (!isOwner && !chatPeer && !canReview(viewer)) throw new AuthError("You cannot view this document.");
 
   const fetched = await getDocument(row.storageKey, row.downloadUrl);
-  if (!isOwner) {
+  if (!isOwner && !chatPeer) {
     await audit({
       actorId: viewer.id,
       actorRole: viewer.adminRole ?? null,

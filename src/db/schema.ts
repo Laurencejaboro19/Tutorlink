@@ -1326,3 +1326,142 @@ export const verificationRequests = pgTable(
   },
   (t) => [index("verification_requests_status_idx").on(t.status, t.createdAt), index("verification_requests_user_idx").on(t.userId, t.kind)],
 );
+
+/* ------------------------------------------------------------------ */
+/* Chat and price offers                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A private conversation between a tutor and a client (an adult student, or a guardian
+ * speaking for a ward). A child never takes part: for a ward the client is the guardian and
+ * `learnerId` says who the lessons are for. `learnerKey` makes one thread per tutor, client
+ * and learner.
+ */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tutorId: uuid("tutor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    learnerId: uuid("learner_id").references(() => learners.id, { onDelete: "set null" }),
+    learnerKey: varchar("learner_key", { length: 40 }).notNull().default("self"),
+    status: varchar("status", { length: 12 }).notNull().default("open"), // open | blocked
+    blockedBy: uuid("blocked_by"),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("conversations_pair_uq").on(t.tutorId, t.clientId, t.learnerKey), index("conversations_client_idx").on(t.clientId, t.lastMessageAt), index("conversations_tutor_idx").on(t.tutorId, t.lastMessageAt)],
+);
+
+export const offerStatusEnum = pgEnum("offer_status", ["pending", "accepted", "rejected", "countered", "expired", "withdrawn"]);
+
+/**
+ * A structured price proposal for one package inside a conversation. Only an offer that
+ * the other party accepted is binding, and only for bookings of that package by that client.
+ * The tutor's advertised package price never changes.
+ */
+export const priceOffers = pgTable(
+  "price_offers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    packageId: uuid("package_id")
+      .notNull()
+      .references(() => packages.id),
+    proposedBy: uuid("proposed_by").notNull(),
+    amountNgn: numeric("amount_ngn", { precision: 12, scale: 2 }).notNull(),
+    listPriceNgn: numeric("list_price_ngn", { precision: 12, scale: 2 }).notNull(),
+    note: varchar("note", { length: 300 }),
+    status: offerStatusEnum("status").notNull().default("pending"),
+    counterOfId: uuid("counter_of_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    respondedBy: uuid("responded_by"),
+    agreementValidUntil: timestamp("agreement_valid_until", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("price_offers_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id"), // null for system messages
+    kind: varchar("kind", { length: 10 }).notNull().default("text"), // text | offer | system
+    body: text("body").notNull(),
+    offerId: uuid("offer_id"),
+    attachmentDocId: uuid("attachment_doc_id"),
+    flaggedContact: boolean("flagged_contact").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
+export const conversationReads = pgTable(
+  "conversation_reads",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull().defaultNow(),
+    typingAt: timestamp("typing_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.userId] })],
+);
+
+/* ------------------------------------------------------------------ */
+/* Support inbox                                                       */
+/* ------------------------------------------------------------------ */
+
+export const ticketStatusEnum = pgEnum("ticket_status", ["open", "awaiting_user", "resolved", "closed"]);
+export const ticketPriorityEnum = pgEnum("ticket_priority", ["low", "normal", "high", "urgent"]);
+
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    subject: varchar("subject", { length: 140 }).notNull(),
+    category: varchar("category", { length: 20 }).notNull(), // account | payment | booking | verification | safety | technical | other
+    priority: ticketPriorityEnum("priority").notNull().default("normal"),
+    status: ticketStatusEnum("status").notNull().default("open"),
+    assignedTo: uuid("assigned_to"),
+    escalated: boolean("escalated").notNull().default(false),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("support_tickets_status_idx").on(t.status, t.lastMessageAt), index("support_tickets_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const supportMessages = pgTable(
+  "support_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => supportTickets.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id").notNull(),
+    fromStaff: boolean("from_staff").notNull().default(false),
+    internal: boolean("internal").notNull().default(false), // staff-only note, never shown to the user
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("support_messages_ticket_idx").on(t.ticketId, t.createdAt)],
+);

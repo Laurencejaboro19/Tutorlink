@@ -18,6 +18,7 @@ export const studentNav: NavItem[] = [
   { href: "/dashboard", label: "Overview", exact: true },
   { href: "/tutors", label: "Find tutors" },
   { href: "/dashboard/bookings", label: "My sessions" },
+  { href: "/messages", label: "Messages" },
   { href: "/dashboard/learners", label: "Learners & wards" },
   { href: "/verify", label: "Verify identity" },
   { href: "/challenges", label: "Daily challenges" },
@@ -31,6 +32,7 @@ export const tutorNav: NavItem[] = [
   { href: "/tutor", label: "Overview", exact: true },
   { href: "/tutor/bookings", label: "Bookings" },
   { href: "/tutor/packages", label: "Packages" },
+  { href: "/messages", label: "Messages" },
   { href: "/tutor/availability", label: "Availability & areas" },
   { href: "/tutor/profile", label: "Profile & verification" },
   { href: "/verify", label: "Identity check" },
@@ -46,6 +48,7 @@ export const adminNav: NavItem[] = [
   { href: "/admin/users", label: "Users", perm: "users.view" },
   { href: "/admin/verification", label: "Verification queue", perm: "verification.review" },
   { href: "/admin/tutors", label: "Tutor documents", perm: "verification.review" },
+  { href: "/admin/support", label: "Support inbox", perm: "support.handle" },
   { href: "/admin/bookings", label: "Bookings", perm: ["bookings.oversee", "bookings.notes"] },
   { href: "/admin/payments", label: "Payments & refunds", perm: ["finance.payments", "finance.refunds", "finance.payouts"] },
   { href: "/admin/subscriptions", label: "Subscriptions", perm: ["subscriptions.manage", "plans.configure"] },
@@ -199,6 +202,7 @@ export async function SiteFooter() {
             <li><Link href="/terms" className="hover:text-brand-600">Terms of service</Link></li>
             <li><Link href="/privacy" className="hover:text-brand-600">Privacy notice (NDPA)</Link></li>
             <li><Link href="/safety" className="hover:text-brand-600">Safety &amp; reporting</Link></li>
+            <li><Link href="/support" className="hover:text-brand-600">Help &amp; support</Link></li>
           </ul>
         </div>
       </div>

@@ -5,6 +5,8 @@ import { db } from "@/db";
 import { cities, exams, lgas, packages, reviews, states, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects, users } from "@/db/schema";
 import { Avatar, Badge, Card, CardHeader, EmptyState, Pagination, StarRating, buttonClass, type Tone } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { bookableLearners } from "@/server/learners";
+import { MessageTutorButton } from "./message-button";
 import { formatNgn } from "@/lib/money";
 import { formatDate, minutesToLabel } from "@/lib/time";
 import { listProfilePhotos } from "@/server/profile-images";
@@ -55,6 +57,8 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
   if (!row || !row.profile.isListed || row.status !== "active" || row.deletedAt) notFound();
   const { profile } = row;
   const name = row.name ?? row.fullName.split(" ")[0];
+  const viewerForWards = await getCurrentUser();
+  const viewerLearners = viewerForWards?.isGuardian ? await bookableLearners(viewerForWards.id) : [];
   const reviewPage = Math.max(1, Number(typeof sp.rp === "string" && /^\d+$/.test(sp.rp) ? sp.rp : 1));
 
   const [viewer, subjectRows, examRows, quals, areas, windows, pkgs, reviewRows, [{ n: reviewTotal }], homeState, photos] = await Promise.all([
@@ -131,6 +135,12 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
           <a href="#packages" className={buttonClass("primary", "md")}>
             Book a session
           </a>
+          {viewer && viewer.id !== id && viewer.onboardingStep === "complete" && <MessageTutorButton tutorId={id} learners={viewerLearners} />}
+          {!viewer && (
+            <Link href={`/login?next=/tutors/${id}`} className={buttonClass("outline", "md")}>
+              Sign in to message
+            </Link>
+          )}
           <Link href={`/report?type=user&id=${id}`} className="text-center text-xs text-ink-500 hover:text-danger-600 hover:underline">
             Report this profile
           </Link>

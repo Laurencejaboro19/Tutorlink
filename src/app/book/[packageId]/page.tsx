@@ -17,9 +17,11 @@ import { bookableLearners } from "@/server/learners";
 export const metadata = { title: "Book a session" };
 export const dynamic = "force-dynamic";
 
-export default async function BookPage({ params }: PageProps<"/book/[packageId]">) {
+export default async function BookPage({ params, searchParams }: PageProps<"/book/[packageId]">) {
   const user = await requireStudent();
   const { packageId } = await params;
+  const sp = await searchParams;
+  const agreementParam = typeof sp.agreement === "string" && /^[0-9a-f-]{36}$/i.test(sp.agreement) ? sp.agreement : null;
   if (!/^[0-9a-f-]{36}$/i.test(packageId)) notFound();
 
   const [row] = await db
@@ -49,8 +51,8 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
   const canPhysical = (pkg.format === "physical" || pkg.format === "hybrid") && tutor.offersPhysical;
   const canOnline = (pkg.format === "online" || pkg.format === "hybrid") && tutor.offersOnline;
   const [quoteNoCredits, quoteWithCredits, balance, states, maxPct, slotsPhysical, slotsOnline, maxDays, freeCancelHours, lateRefundPct, learners] = await Promise.all([
-    quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: false }),
-    quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: true }),
+    quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: false, agreementId: agreementParam }).catch(() => quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: false })),
+    quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: true, agreementId: agreementParam }).catch(() => quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: true })),
     creditBalance(user.id),
     listStates(),
     getSetting("credits.max_redeem_pct_of_booking"),
@@ -90,7 +92,18 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
         <div className="order-2 lg:order-1">
+          {agreementParam && !quoteNoCredits.agreement && (
+            <Alert tone="warning" className="mb-4" title="The agreed price could not be used">
+              It may have expired or already been used. The advertised price applies below.
+            </Alert>
+          )}
+          {quoteNoCredits.agreement && (
+            <Alert tone="success" className="mb-4" title="Agreed price applied">
+              You and the tutor agreed {formatNgn(quoteNoCredits.agreement.amountNgn)} for this package (advertised {formatNgn(pkg.priceNgn)}).
+            </Alert>
+          )}
           <BookingForm
+            agreementId={quoteNoCredits.agreement?.id ?? null}
             learners={learners}
             packageId={pkg.id}
             canPhysical={canPhysical}

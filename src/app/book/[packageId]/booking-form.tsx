@@ -20,7 +20,9 @@ export function BookingForm({
   maxDays,
   quote,
   learners = [],
+  agreementId = null,
 }: {
+  agreementId?: string | null;
   learners?: { id: string; name: string }[];
   packageId: string;
   canPhysical: boolean;
@@ -50,6 +52,7 @@ export function BookingForm({
   return (
     <ActionForm action={createBookingAction} submitLabel={Number(amountDue) > 0 ? `Confirm and pay ${formatNgn(amountDue)}` : "Confirm booking"} className="space-y-6">
       <input type="hidden" name="packageId" value={packageId} />
+      {agreementId && <input type="hidden" name="agreementId" value={agreementId} />}
       <input type="hidden" name="startsAt" value={startsAt} />
 
       <Card>

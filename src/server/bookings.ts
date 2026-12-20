@@ -1,10 +1,11 @@
 import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { bookings, packages, payments, refunds, reviews, tutorAvailability, tutorProfiles, tutorServiceAreas, users } from "@/db/schema";
+import { bookings, packages, payments, priceOffers, refunds, reviews, tutorAvailability, tutorProfiles, tutorServiceAreas, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { addNgn, compareNgn, fromKobo, minNgn, ngn, percentOf, subNgn, toKobo, type Ngn } from "@/lib/money";
 import { notify } from "@/lib/notify";
+import { agreementPrice } from "@/server/chat";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { addMinutes, localParts } from "@/lib/time";
@@ -27,11 +28,13 @@ export type Booking = typeof bookings.$inferSelect;
  * Prices, commissions and credit usage are computed here, never from the client.
  */
 
-export async function quoteBooking(input: { packageId: string; studentId: string; useCredits: boolean }) {
+export async function quoteBooking(input: { packageId: string; studentId: string; useCredits: boolean; agreementId?: string | null }) {
   const pkg = await db.query.packages.findFirst({ where: eq(packages.id, input.packageId) });
   if (!pkg || pkg.status !== "published") throw new DomainError("This package is not available.");
   const { plan } = await getActivePlan(pkg.tutorId);
-  const price = pkg.priceNgn;
+  // A price both sides accepted in chat replaces the advertised price for this one booking.
+  const agreement = input.agreementId ? await agreementPrice(input.agreementId, input.studentId, pkg.id) : null;
+  const price = agreement ? agreement.amountNgn : pkg.priceNgn;
   const commissionPct = plan.commissionPct;
   const commission = percentOf(price, commissionPct);
   const tutorEarning = subNgn(price, commission);
@@ -42,7 +45,7 @@ export async function quoteBooking(input: { packageId: string; studentId: string
     creditApplied = minNgn(balance, percentOf(price, maxPct));
   }
   const amountDue = subNgn(price, creditApplied);
-  return { pkg, planCode: plan.code, price, commissionPct, commission, tutorEarning, creditApplied, amountDue };
+  return { pkg, planCode: plan.code, price, commissionPct, commission, tutorEarning, creditApplied, amountDue, agreement };
 }
 
 function isWithinAvailability(windows: (typeof tutorAvailability.$inferSelect)[], startsAt: Date, endsAt: Date, format: "physical" | "online") {
@@ -63,8 +66,9 @@ export async function createBooking(input: {
   studentNote?: string | null;
   useCredits: boolean;
   learnerId?: string | null;
+  agreementId?: string | null;
 }) {
-  const q = await quoteBooking({ packageId: input.packageId, studentId: input.studentId, useCredits: input.useCredits });
+  const q = await quoteBooking({ packageId: input.packageId, studentId: input.studentId, useCredits: input.useCredits, agreementId: input.agreementId });
   const { pkg } = q;
   if (pkg.tutorId === input.studentId) throw new DomainError("You cannot book your own package.");
   if (pkg.format !== "hybrid" && pkg.format !== input.format) throw new DomainError(`This package is ${pkg.format} only.`);
@@ -90,11 +94,17 @@ export async function createBooking(input: {
 
   try {
     return await db.transaction(async (tx) => {
+      if (q.agreement) {
+        // Lock the agreement so two bookings cannot both use it.
+        await tx.select({ id: priceOffers.id }).from(priceOffers).where(eq(priceOffers.id, q.agreement.id)).for("update");
+        await agreementPrice(q.agreement.id, input.studentId, pkg.id, tx);
+      }
       const [booking] = await tx
         .insert(bookings)
         .values({
           studentId: input.studentId,
-          learnerId: input.learnerId ?? null,
+          learnerId: input.learnerId ?? q.agreement?.learnerId ?? null,
+          agreementId: q.agreement?.id ?? null,
           tutorId: pkg.tutorId,
           packageId: pkg.id,
           format: input.format,
