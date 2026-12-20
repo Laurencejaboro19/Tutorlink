@@ -46,7 +46,7 @@ const challengeSchema = z.object({
   description: z.string().trim().max(2000).optional().or(z.literal("")),
   category: z.string().trim().min(2, "Choose a category").max(60),
   subjectId: optionalInt,
-  level: z.enum(["", "primary", "junior_secondary", "senior_secondary", "tertiary", "adult"]).optional(),
+  level: z.enum(["", "primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"]).optional(),
   examId: optionalInt,
   scheduledFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
   timeLimitSeconds: z.coerce.number().int().min(30).max(86_400),

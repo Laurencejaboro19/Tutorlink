@@ -19,7 +19,9 @@ export function BookingForm({
   slots,
   maxDays,
   quote,
+  learners = [],
 }: {
+  learners?: { id: string; name: string }[];
   packageId: string;
   canPhysical: boolean;
   canOnline: boolean;
@@ -136,6 +138,19 @@ export function BookingForm({
       <Card>
         <CardHeader title="3. Notes & payment" />
         <div className="space-y-4 px-5 pb-5">
+          {learners.length > 0 && (
+            <Field label="Who is this session for?" name="learnerId" help="Tutors contact you about a child's sessions, never the child.">
+              <Select id="learnerId" name="learnerId" defaultValue={learners[0]?.id ?? ""}>
+                {learners.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+                <option value="">Myself</option>
+              </Select>
+              <FieldError name="learnerId" />
+            </Field>
+          )}
           <Field label="Note for the tutor" name="studentNote" help="Optional: topics you want to cover, exam date, current level.">
             <Textarea id="studentNote" name="studentNote" maxLength={1000} className="min-h-[90px]" />
             <FieldError name="studentNote" />

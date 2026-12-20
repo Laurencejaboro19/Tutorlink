@@ -23,12 +23,18 @@ export function HomeSearch({ states, subjects }: { states: { id: number; name: s
       role="search"
       aria-label="Find a tutor"
     >
-      <Select aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="border-0 bg-ink-50">
-        <option value="">Any subject</option>
-        {subjects.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
+      <Select aria-label="Course or subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="border-0 bg-ink-50">
+        <option value="">Any course or subject</option>
+        {Array.from(new Set(subjects.map((s) => s.category))).map((c) => (
+          <optgroup key={c} label={c}>
+            {subjects
+              .filter((s) => s.category === c)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </Select>
       <Select aria-label="State" value={state} onChange={(e) => setState(e.target.value)} className="border-0 bg-ink-50">

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { bookings, cities, lgas, packages, reviews, subjects, tutorAvailability, tutorProfiles, users } from "@/db/schema";
+import { bookings, cities, learners, lgas, packages, reviews, subjects, tutorAvailability, tutorProfiles, users } from "@/db/schema";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { addMinutes, localParts, PLATFORM_TZ } from "@/lib/time";
@@ -225,10 +225,13 @@ export async function getBookingDetail(bookingId: string, viewer: { id: string; 
     .limit(1);
   if (!row) return null;
   const review = await db.query.reviews.findFirst({ where: eq(reviews.bookingId, bookingId) });
+  // When a guardian booked for a ward, both sides see who the session is for (name only).
+  const learner = row.booking.learnerId ? await db.query.learners.findFirst({ where: eq(learners.id, row.booking.learnerId), columns: { fullName: true } }) : null;
   const contactVisible = row.booking.status === "confirmed" || row.booking.status === "completed";
   return {
     ...row,
     review: review ?? null,
+    learnerName: learner?.fullName ?? null,
     other: { ...row.other, name: row.other.displayName ?? row.other.fullName.split(" ")[0], phone: contactVisible ? row.other.phone : null },
     locationText: row.booking.format === "physical" ? [row.city, row.lga ? `${row.lga} LGA` : null].filter(Boolean).join(", ") : null,
   };

@@ -12,7 +12,9 @@ const LEVELS = [
   { value: "junior_secondary", label: "Junior secondary (JSS)" },
   { value: "senior_secondary", label: "Senior secondary (SSS)" },
   { value: "tertiary", label: "University / Polytechnic" },
-  { value: "adult", label: "Adult & professional" },
+  { value: "postgraduate", label: "Postgraduate" },
+  { value: "adult", label: "Adult learners" },
+  { value: "professional", label: "Professional" },
 ];
 
 function DebugLink() {
@@ -52,10 +54,11 @@ export function LocationStep({ states }: { states: { id: number; name: string }[
   );
 }
 
-export function RoleStep() {
-  const [role, setRole] = useState<"student" | "tutor" | "both">("student");
+export function RoleStep({ initial = "student" }: { initial?: "student" | "tutor" | "both" | "guardian" }) {
+  const [role, setRole] = useState<"student" | "tutor" | "both" | "guardian">(initial);
   const opts = [
     { v: "student", t: "I want to learn", d: "Find tutors, book sessions, join daily challenges and earn rewards." },
+    { v: "guardian", t: "I'm a parent or guardian", d: "Add your children or wards, book tutors for them and follow their progress. Tutors talk to you, not the child." },
     { v: "tutor", t: "I want to teach", d: "Publish packages, manage bookings and grow your tutoring business." },
     { v: "both", t: "Both", d: "One account for learning and teaching — no duplicate profiles." },
   ] as const;

@@ -33,17 +33,21 @@ const LEVELS = [
   { value: "junior_secondary", label: "Junior secondary (JSS)" },
   { value: "senior_secondary", label: "Senior secondary (SSS)" },
   { value: "tertiary", label: "University / Polytechnic" },
-  { value: "adult", label: "Adult & professional" },
+  { value: "postgraduate", label: "Postgraduate" },
+  { value: "adult", label: "Adult learners" },
+  { value: "professional", label: "Professional" },
 ];
 
 export function ProfileForm({
   values,
   subjects,
   exams,
+  methods,
 }: {
-  values: { headline: string | null; bio: string | null; yearsExperience: number; offersPhysical: boolean; offersOnline: boolean; subjectIds: number[]; levels: string[]; examIds: number[] };
+  values: { headline: string | null; bio: string | null; yearsExperience: number; offersPhysical: boolean; offersOnline: boolean; subjectIds: number[]; levels: string[]; examIds: number[]; teachingMethods: string[]; skills: string | null; baseRateNgn: string | null };
   subjects: { id: number; name: string; category: string }[];
   exams: { id: number; name: string }[];
+  methods: readonly { value: string; label: string }[];
 }) {
   const cats = Array.from(new Set(subjects.map((s) => s.category)));
   return (
@@ -96,6 +100,22 @@ export function ProfileForm({
         </div>
         <FieldError name="subjectIds" />
       </fieldset>
+      <fieldset>
+        <legend className="tl-label">How you teach</legend>
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {methods.map((m) => (
+            <Checkbox key={m.value} name="teachingMethods[]" value={m.value} defaultChecked={values.teachingMethods.includes(m.value)} label={m.label} />
+          ))}
+        </div>
+      </fieldset>
+      <Field label="Professional skills" name="skills" help="Tools, certifications or specialisms, e.g. “Python, Excel, SPSS, TRCN-registered”.">
+        <Textarea id="skills" name="skills" defaultValue={values.skills ?? ""} maxLength={1000} rows={2} />
+        <FieldError name="skills" />
+      </Field>
+      <Field label="Advertised starting fee per session (₦)" name="baseRateNgn" help="Shown as “from ₦…” on your profile. Exact prices live in your packages; students may offer a different price in chat, and only an offer you accept changes what they pay.">
+        <Input id="baseRateNgn" name="baseRateNgn" inputMode="decimal" defaultValue={values.baseRateNgn ?? ""} placeholder="5000" className="sm:max-w-[200px]" />
+        <FieldError name="baseRateNgn" />
+      </Field>
       <fieldset>
         <legend className="tl-label">Exams you prepare students for</legend>
         <div className="grid gap-1.5 sm:grid-cols-2">

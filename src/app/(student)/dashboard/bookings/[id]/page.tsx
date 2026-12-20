@@ -36,7 +36,7 @@ export default async function StudentBookingDetailPage({ params }: PageProps<"/d
         <span aria-hidden="true"> / </span>
         <span className="text-ink-700">{d.pkg.title}</span>
       </nav>
-      <PageHeader title={d.pkg.title} description={`${d.subject} · ${formatDateTime(b.startsAt)} – ${formatTime(b.endsAt)}`} />
+      <PageHeader title={d.pkg.title} description={`${d.subject}${d.learnerName ? ` · for ${d.learnerName}` : ""} · ${formatDateTime(b.startsAt)} – ${formatTime(b.endsAt)}`} />
       <BookingStatusHeader booking={b} />
 
       {b.status === "pending_payment" && (

@@ -62,6 +62,7 @@ export async function createBooking(input: {
   addressNote?: string | null;
   studentNote?: string | null;
   useCredits: boolean;
+  learnerId?: string | null;
 }) {
   const q = await quoteBooking({ packageId: input.packageId, studentId: input.studentId, useCredits: input.useCredits });
   const { pkg } = q;
@@ -93,6 +94,7 @@ export async function createBooking(input: {
         .insert(bookings)
         .values({
           studentId: input.studentId,
+          learnerId: input.learnerId ?? null,
           tutorId: pkg.tutorId,
           packageId: pkg.id,
           format: input.format,

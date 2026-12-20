@@ -45,7 +45,7 @@ export type ChallengeInput = {
   description?: string | null;
   category: string;
   subjectId?: number | null;
-  level?: "primary" | "junior_secondary" | "senior_secondary" | "tertiary" | "adult" | null;
+  level?: "primary" | "junior_secondary" | "senior_secondary" | "tertiary" | "adult" | "postgraduate" | "professional" | null;
   examId?: number | null;
   scheduledFor: string; // YYYY-MM-DD platform day
   timeLimitSeconds: number;

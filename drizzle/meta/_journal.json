@@ -50,6 +50,13 @@
       "when": 1797782801152,
       "tag": "0006_admin_roles_premium",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797783199369,
+      "tag": "0007_catalogue_guardians_verification",
+      "breakpoints": true
     }
   ]
 }

@@ -12,7 +12,9 @@ const LEVELS = [
   { value: "junior_secondary", label: "Junior secondary (JSS)" },
   { value: "senior_secondary", label: "Senior secondary (SSS)" },
   { value: "tertiary", label: "University / Polytechnic" },
-  { value: "adult", label: "Adult & professional" },
+  { value: "postgraduate", label: "Postgraduate" },
+  { value: "adult", label: "Adult learners" },
+  { value: "professional", label: "Professional" },
 ];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 

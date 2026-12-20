@@ -18,6 +18,8 @@ export const studentNav: NavItem[] = [
   { href: "/dashboard", label: "Overview", exact: true },
   { href: "/tutors", label: "Find tutors" },
   { href: "/dashboard/bookings", label: "My sessions" },
+  { href: "/dashboard/learners", label: "Learners & wards" },
+  { href: "/verify", label: "Verify identity" },
   { href: "/challenges", label: "Daily challenges" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/dashboard/credits", label: "Credits & rewards" },
@@ -31,6 +33,7 @@ export const tutorNav: NavItem[] = [
   { href: "/tutor/packages", label: "Packages" },
   { href: "/tutor/availability", label: "Availability & areas" },
   { href: "/tutor/profile", label: "Profile & verification" },
+  { href: "/verify", label: "Identity check" },
   { href: "/tutor/earnings", label: "Earnings" },
   { href: "/tutor/subscription", label: "Subscription" },
   { href: "/tutor/challenges", label: "My challenges" },
@@ -41,11 +44,13 @@ export const adminNav: NavItem[] = [
   { href: "/admin", label: "Overview", exact: true },
   { href: "/admin/command", label: "Command centre", perm: "admins.manage" },
   { href: "/admin/users", label: "Users", perm: "users.view" },
-  { href: "/admin/tutors", label: "Tutor verification", perm: "verification.review" },
+  { href: "/admin/verification", label: "Verification queue", perm: "verification.review" },
+  { href: "/admin/tutors", label: "Tutor documents", perm: "verification.review" },
   { href: "/admin/bookings", label: "Bookings", perm: ["bookings.oversee", "bookings.notes"] },
   { href: "/admin/payments", label: "Payments & refunds", perm: ["finance.payments", "finance.refunds", "finance.payouts"] },
   { href: "/admin/subscriptions", label: "Subscriptions", perm: ["subscriptions.manage", "plans.configure"] },
   { href: "/admin/premium", label: "Premium access", perm: "premium.grant" },
+  { href: "/admin/courses", label: "Courses & disciplines", perm: "courses.manage" },
   { href: "/admin/challenges", label: "Challenge review", perm: "content.moderate" },
   { href: "/admin/referrals", label: "Referrals & credits", perm: ["content.moderate", "credits.adjust"] },
   { href: "/admin/rewards", label: "Rewards", perm: "finance.rewards" },
@@ -94,6 +99,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
         </Link>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
           <NavLink href="/tutors">Find tutors</NavLink>
+          <NavLink href="/courses">Courses</NavLink>
           <NavLink href="/challenges">Challenges</NavLink>
           <NavLink href="/leaderboard">Leaderboard</NavLink>
           <NavLink href="/pricing">For tutors</NavLink>
@@ -138,6 +144,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
             signedIn={!!user}
             items={[
               { href: "/tutors", label: "Find tutors" },
+              { href: "/courses", label: "Courses & skills" },
               { href: "/challenges", label: "Daily challenges" },
               { href: "/leaderboard", label: "Leaderboard" },
               { href: "/pricing", label: "For tutors" },
@@ -177,6 +184,8 @@ export async function SiteFooter() {
           <h3 className="text-sm font-semibold text-ink-900">Students</h3>
           <ul className="mt-3 space-y-2 text-sm text-ink-600">
             <li><Link href="/tutors" className="hover:text-brand-600">Find a tutor</Link></li>
+            <li><Link href="/courses" className="hover:text-brand-600">Courses &amp; skills</Link></li>
+            <li><Link href="/register?as=guardian" className="hover:text-brand-600">For parents &amp; guardians</Link></li>
             <li><Link href="/challenges" className="hover:text-brand-600">Daily challenges</Link></li>
             <li><Link href="/leaderboard" className="hover:text-brand-600">Leaderboard &amp; rewards</Link></li>
             <li><Link href="/how-rewards-work" className="hover:text-brand-600">How rewards work</Link></li>

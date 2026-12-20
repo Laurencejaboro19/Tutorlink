@@ -53,6 +53,8 @@ export const academicLevelEnum = pgEnum("academic_level", [
   "senior_secondary",
   "tertiary",
   "adult",
+  "postgraduate",
+  "professional",
 ]);
 export const teachingFormatEnum = pgEnum("teaching_format", ["physical", "online", "hybrid"]);
 export const sessionFormatEnum = pgEnum("session_format", ["physical", "online"]);
@@ -285,11 +287,57 @@ export const cities = pgTable(
   (t) => [uniqueIndex("cities_lga_name_uq").on(t.lgaId, t.name)],
 );
 
-export const subjects = pgTable("subjects", {
+/**
+ * Course catalogue tree: three top-level domains (Academia, Non-Academia, Technical) with
+ * categories and subcategories beneath. Editable by admins (courses.manage) — nothing here
+ * is hard-coded in the UI; the seed only inserts rows that do not exist yet.
+ */
+export const courseCategories = pgTable(
+  "course_categories",
+  {
+    id: serial("id").primaryKey(),
+    parentId: integer("parent_id"),
+    slug: varchar("slug", { length: 80 }).notNull().unique(),
+    name: varchar("name", { length: 100 }).notNull(),
+    description: text("description"),
+    icon: varchar("icon", { length: 16 }),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("course_categories_parent_idx").on(t.parentId, t.sortOrder)],
+);
+
+/** A course (historically "subject"): what tutors teach, packages are for, and learners search. */
+export const subjects = pgTable(
+  "subjects",
+  {
+    id: serial("id").primaryKey(),
+    slug: varchar("slug", { length: 80 }).notNull().unique(),
+    name: varchar("name", { length: 100 }).notNull(),
+    category: varchar("category", { length: 60 }).notNull(), // legacy display group, kept in sync with categoryId
+    categoryId: integer("category_id").references(() => courseCategories.id),
+    description: text("description"),
+    icon: varchar("icon", { length: 16 }),
+    imageDocId: uuid("image_doc_id"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    levels: academicLevelEnum("levels").array().notNull().default(sql`'{}'::academic_level[]`),
+    prerequisites: text("prerequisites"),
+    featured: boolean("featured").notNull().default(false),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    active: boolean("active").notNull().default(true), // false = archived (hidden from new choices, history kept)
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("subjects_category_idx").on(t.categoryId, t.active)],
+);
+
+/** Fine-grained education levels (Primary 1 … Doctoral); `stage` maps to the coarse academic_level. */
+export const educationLevels = pgTable("education_levels", {
   id: serial("id").primaryKey(),
-  slug: varchar("slug", { length: 80 }).notNull().unique(),
-  name: varchar("name", { length: 100 }).notNull(),
-  category: varchar("category", { length: 60 }).notNull(),
+  code: varchar("code", { length: 30 }).notNull().unique(),
+  name: varchar("name", { length: 60 }).notNull(),
+  stage: academicLevelEnum("stage").notNull(),
+  sortOrder: smallint("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
 });
 
@@ -313,6 +361,9 @@ export const tutorProfiles = pgTable(
     headline: varchar("headline", { length: 120 }),
     bio: text("bio"),
     yearsExperience: smallint("years_experience").notNull().default(0),
+    teachingMethods: text("teaching_methods").array().notNull().default(sql`'{}'::text[]`),
+    skills: text("skills"),
+    baseRateNgn: numeric("base_rate_ngn", { precision: 12, scale: 2 }), // advertised starting price per session (packages hold exact prices)
     offersPhysical: boolean("offers_physical").notNull().default(false),
     offersOnline: boolean("offers_online").notNull().default(true),
     identityStatus: verificationStateEnum("identity_status").notNull().default("not_submitted"),
@@ -533,6 +584,10 @@ export const bookings = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancellationReason: text("cancellation_reason"),
     rescheduledFromId: uuid("rescheduled_from_id"),
+    // Who the session is for when a guardian books on behalf of a learner (null = the booker).
+    learnerId: uuid("learner_id"),
+    // Agreed price from an accepted chat offer (the package price is kept in priceNgn's history via the offer).
+    agreementId: uuid("agreement_id"),
     tutorFirstResponseAt: timestamp("tutor_first_response_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -957,7 +1012,7 @@ export const tutorRewards = pgTable(
 /* Notifications, reports, audit, settings                             */
 /* ------------------------------------------------------------------ */
 
-export const documentKindEnum = pgEnum("document_kind", ["identity", "qualification", "avatar", "profile_photo"]);
+export const documentKindEnum = pgEnum("document_kind", ["identity", "qualification", "avatar", "profile_photo", "course_image", "verification_document", "verification_frame", "guardianship_evidence", "age_evidence", "chat_attachment"]);
 
 /**
  * Uploads. The bytes live in blob storage; only the key is stored here, and the key is
@@ -1149,4 +1204,125 @@ export const premiumCodeRedemptions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("premium_code_redemptions_uq").on(t.codeId, t.userId)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Learners and guardians                                              */
+/* ------------------------------------------------------------------ */
+
+export const learnerKindEnum = pgEnum("learner_kind", ["self", "ward"]);
+export const guardianAuthorityEnum = pgEnum("guardian_authority", ["pending", "verified", "rejected"]);
+export const ageEvidenceEnum = pgEnum("age_evidence", ["declared", "document_submitted", "document_verified"]);
+
+/**
+ * A learner profile. kind=self: an adult student's own academic profile (userId = them).
+ * kind=ward: a child or ward managed by guardians (no login of their own, so a minor is
+ * never contacted directly and never asked for biometrics).
+ */
+export const learners = pgTable(
+  "learners",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: learnerKindEnum("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }), // set for kind=self
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    fullName: varchar("full_name", { length: 120 }).notNull(),
+    dateOfBirth: date("date_of_birth"),
+    educationLevelId: integer("education_level_id").references(() => educationLevels.id),
+    schoolName: varchar("school_name", { length: 160 }),
+    institution: varchar("institution", { length: 160 }),
+    faculty: varchar("faculty", { length: 120 }),
+    department: varchar("department", { length: 120 }),
+    courseOfStudy: varchar("course_of_study", { length: 160 }),
+    interests: text("interests"),
+    goals: text("goals"),
+    preferredSubjectIds: integer("preferred_subject_ids").array().notNull().default(sql`'{}'::integer[]`),
+    ageEvidence: ageEvidenceEnum("age_evidence").notNull().default("declared"),
+    ageEvidenceDocId: uuid("age_evidence_doc_id"),
+    // Communication safeguard for wards: tutors reach the guardian, never the child.
+    allowTutorContact: boolean("allow_tutor_contact").notNull().default(true),
+    status: varchar("status", { length: 20 }).notNull().default("active"), // active | closure_requested | closed
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("learners_self_uq").on(t.userId), index("learners_created_by_idx").on(t.createdBy)],
+);
+
+export const learnerGuardians = pgTable(
+  "learner_guardians",
+  {
+    learnerId: uuid("learner_id")
+      .notNull()
+      .references(() => learners.id, { onDelete: "cascade" }),
+    guardianId: uuid("guardian_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    relationship: varchar("relationship", { length: 30 }).notNull(), // parent, legal_guardian, relative, other
+    isPrimary: boolean("is_primary").notNull().default(false),
+    authority: guardianAuthorityEnum("authority").notNull().default("pending"),
+    evidenceDocId: uuid("evidence_doc_id"),
+    invitedBy: uuid("invited_by"),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.learnerId, t.guardianId] }), index("learner_guardians_guardian_idx").on(t.guardianId)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Identity verification                                               */
+/* ------------------------------------------------------------------ */
+
+export const verificationStatusEnum = pgEnum("verification_status", [
+  "not_started",
+  "pending",
+  "processing",
+  "under_review",
+  "needs_info",
+  "verified",
+  "rejected",
+  "expired",
+  "suspended",
+]);
+export const verificationKindEnum = pgEnum("verification_kind", ["identity", "guardianship", "learner_age"]);
+
+/**
+ * One verification case. Evidence (document scans, liveness frames) lives in `documents`
+ * as private files; identity numbers are AES-GCM encrypted. Provider fields are filled when
+ * a biometric/NIN provider is configured; otherwise every case is decided by a human reviewer.
+ */
+export const verificationRequests = pgTable(
+  "verification_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    learnerId: uuid("learner_id").references(() => learners.id, { onDelete: "cascade" }),
+    kind: verificationKindEnum("kind").notNull(),
+    roleContext: varchar("role_context", { length: 12 }).notNull(), // tutor | student | guardian
+    status: verificationStatusEnum("status").notNull().default("pending"),
+    documentType: varchar("document_type", { length: 30 }),
+    documentNumberEnc: text("document_number_enc"),
+    documentNumberLast4: varchar("document_number_last4", { length: 4 }),
+    documentDocId: uuid("document_doc_id"),
+    challengeNonce: varchar("challenge_nonce", { length: 64 }),
+    challengeSteps: text("challenge_steps").array(),
+    challengeIssuedAt: timestamp("challenge_issued_at", { withTimezone: true }),
+    frameDocIds: uuid("frame_doc_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    captureChecks: jsonb("capture_checks"),
+    provider: varchar("provider", { length: 30 }),
+    providerRef: varchar("provider_ref", { length: 120 }),
+    providerResult: jsonb("provider_result"),
+    reviewerId: uuid("reviewer_id"),
+    reviewNote: text("review_note"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    evidencePurgedAt: timestamp("evidence_purged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("verification_requests_status_idx").on(t.status, t.createdAt), index("verification_requests_user_idx").on(t.userId, t.kind)],
 );

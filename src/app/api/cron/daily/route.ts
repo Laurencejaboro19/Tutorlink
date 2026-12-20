@@ -7,6 +7,7 @@ import { ensureOpenCycle } from "@/server/leaderboards";
 import { expireStalePayments } from "@/server/payments";
 import { recomputeAllRanks } from "@/server/ranking";
 import { expireSubscriptions } from "@/server/subscriptions";
+import { verificationHousekeeping } from "@/server/verification";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
       ["expiredAttempts", () => expireStaleAttempts()],
       ["cycle", async () => (await ensureOpenCycle()).id],
       ["ranksRecomputed", recomputeAllRanks],
+      ["verification", verificationHousekeeping],
       // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
       ["emails", () => flushEmailQueue({ limit: 200 })],
     ];

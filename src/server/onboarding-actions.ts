@@ -37,7 +37,7 @@ export async function setLocationAction(_prev: R, formData: FormData): Promise<R
   }
 }
 
-const roleSchema = z.object({ role: z.enum(["student", "tutor", "both"]) });
+const roleSchema = z.object({ role: z.enum(["student", "tutor", "both", "guardian"]) });
 
 export async function setRoleAction(_prev: R, formData: FormData): Promise<R> {
   const user = await getCurrentUser();
@@ -45,20 +45,22 @@ export async function setRoleAction(_prev: R, formData: FormData): Promise<R> {
   const parsed = parseForm(roleSchema, formData);
   if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
   const role = parsed.data.role;
+  // A guardian books and pays like a student, on behalf of the learners they add.
   const isStudent = role !== "tutor";
-  const isTutor = role !== "student";
+  const isTutor = role === "tutor" || role === "both";
+  const isGuardian = role === "guardian";
   try {
     await db.transaction(async (tx) => {
       await tx
         .update(users)
-        .set({ isStudent: user.isStudent || isStudent, isTutor: user.isTutor || isTutor, onboardingStep: user.onboardingStep === "role" ? "profile" : user.onboardingStep, updatedAt: new Date() })
+        .set({ isStudent: user.isStudent || isStudent, isTutor: user.isTutor || isTutor, isGuardian: user.isGuardian || isGuardian, onboardingStep: user.onboardingStep === "role" ? "profile" : user.onboardingStep, updatedAt: new Date() })
         .where(eq(users.id, user.id));
       if (isTutor) {
         await tx.insert(tutorProfiles).values({ userId: user.id }).onConflictDoNothing();
       }
       await audit({ actorId: user.id, action: "onboarding.role", targetType: "user", targetId: user.id, after: { role } }, tx);
     });
-    return succeed({ redirectTo: user.onboardingStep === "complete" ? (isTutor ? "/tutor/profile" : "/dashboard") : "/onboarding" });
+    return succeed({ redirectTo: user.onboardingStep === "complete" ? (isTutor ? "/tutor/profile" : isGuardian ? "/dashboard/learners" : "/dashboard") : "/onboarding" });
   } catch (e) {
     return toActionError(e);
   }
@@ -72,7 +74,7 @@ const profileSchema = z.object({
   offersPhysical: z.string().optional(),
   offersOnline: z.string().optional(),
   subjectIds: z.array(z.coerce.number().int()).optional(),
-  levels: z.array(z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult"])).optional(),
+  levels: z.array(z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"])).optional(),
 });
 
 export async function completeProfileAction(_prev: R, formData: FormData): Promise<R> {
@@ -108,7 +110,7 @@ export async function completeProfileAction(_prev: R, formData: FormData): Promi
       await audit({ actorId: user.id, action: "onboarding.complete", targetType: "user", targetId: user.id }, tx);
     });
     await onOnboardingComplete(user.id, { isStudent: user.isStudent, isTutor: user.isTutor });
-    return succeed({ redirectTo: user.isStudent ? "/dashboard" : "/tutor" });
+    return succeed({ redirectTo: user.isGuardian && !user.isTutor ? "/dashboard/learners" : user.isStudent ? "/dashboard" : "/tutor" });
   } catch (e) {
     return toActionError(e);
   }

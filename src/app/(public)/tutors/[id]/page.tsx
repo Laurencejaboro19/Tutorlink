@@ -9,6 +9,7 @@ import { formatNgn } from "@/lib/money";
 import { formatDate, minutesToLabel } from "@/lib/time";
 import { listProfilePhotos } from "@/server/profile-images";
 import { levelLabel } from "@/server/reference";
+import { TEACHING_METHODS } from "@/server/tutor-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -141,6 +142,34 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
           <Card>
             <CardHeader title="About" />
             <div className="px-5 pb-5 text-[15px] leading-relaxed text-ink-700 whitespace-pre-line">{profile.bio || "This tutor has not written a bio yet."}</div>
+            {(profile.teachingMethods.length > 0 || profile.skills || profile.baseRateNgn) && (
+              <dl className="grid gap-3 border-t border-ink-100 px-5 py-4 text-sm sm:grid-cols-3">
+                {profile.baseRateNgn && (
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-500">Fees from</dt>
+                    <dd className="mt-0.5 font-semibold text-ink-900">{formatNgn(profile.baseRateNgn)} / session</dd>
+                  </div>
+                )}
+                {profile.teachingMethods.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-500">How I teach</dt>
+                    <dd className="mt-1 flex flex-wrap gap-1.5">
+                      {profile.teachingMethods.map((m) => (
+                        <Badge key={m} tone="teal">
+                          {TEACHING_METHODS.find((t) => t.value === m)?.label ?? m}
+                        </Badge>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+                {profile.skills && (
+                  <div className="sm:col-span-3">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-500">Skills & certifications</dt>
+                    <dd className="mt-0.5 text-ink-700">{profile.skills}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
             {photos.length > 0 && (
               <ul className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-4" aria-label={`Photos from ${name}`}>
                 {photos.map((p, i) => (

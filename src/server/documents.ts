@@ -34,7 +34,11 @@ export function isImageKind(kind: DocumentKind): kind is (typeof IMAGE_KINDS)[nu
 
 type UploadRules = { types: readonly string[]; typesLabel: string; maxBytes: number; maxLabel: string; rateKey: string; perHour: number; noun: string };
 
+const FRAME_MAX_BYTES = 2 * 1024 * 1024;
+
 function rulesFor(kind: DocumentKind): UploadRules {
+  // Liveness frames are private evidence, but they must be real still images and small.
+  if (kind === "verification_frame") return { types: ALLOWED_IMAGE_TYPES, typesLabel: IMAGE_TYPES_LABEL, maxBytes: FRAME_MAX_BYTES, maxLabel: "2 MB", rateKey: "frame:upload", perHour: 40, noun: "camera frame" };
   return isImageKind(kind)
     ? { types: ALLOWED_IMAGE_TYPES, typesLabel: IMAGE_TYPES_LABEL, maxBytes: MAX_IMAGE_BYTES, maxLabel: MAX_IMAGE_LABEL, rateKey: "image:upload", perHour: IMAGE_UPLOADS_PER_HOUR, noun: "photo" }
     : { types: ALLOWED_DOCUMENT_TYPES, typesLabel: DOCUMENT_TYPES_LABEL, maxBytes: MAX_DOCUMENT_BYTES, maxLabel: MAX_DOCUMENT_LABEL, rateKey: "document:upload", perHour: UPLOADS_PER_HOUR, noun: "document" };
@@ -132,7 +136,7 @@ export async function uploadDocument({ ownerId, kind, file }: { ownerId: string;
   const bytes = Buffer.from(await file.arrayBuffer());
   if (bytes.length === 0) throw new DomainError(`That file is empty. Choose the ${rules.noun} again.`, "document_empty");
   if (bytes.length > rules.maxBytes) throw new DomainError(`That file is too large. The limit is ${rules.maxLabel}.`, "document_size");
-  if (isImageKind(kind) && !imageBytesMatchType(bytes, contentType)) throw new DomainError(`That file does not look like a ${rules.typesLabel} image. Choose a photo saved in one of those formats.`, "document_type");
+  if ((isImageKind(kind) || kind === "verification_frame") && !imageBytesMatchType(bytes, contentType)) throw new DomainError(`That file does not look like a ${rules.typesLabel} image. Choose a photo saved in one of those formats.`, "document_type");
 
   const originalName = sanitiseFileName(file.name || rules.noun);
   const checksumSha256 = createHash("sha256").update(bytes).digest("hex");

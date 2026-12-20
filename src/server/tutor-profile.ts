@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { exams, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects } from "@/db/schema";
+import { academicLevelEnum, exams, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
 import { discardDocument, documentRefFor, markDocumentDeleted, parseDocumentRef, uploadDocument } from "./documents";
@@ -10,7 +10,7 @@ import { deleteDocument } from "@/lib/blob";
 import type { Tone } from "@/components/ui";
 
 export type TutorProfile = typeof tutorProfiles.$inferSelect;
-export type Level = "primary" | "junior_secondary" | "senior_secondary" | "tertiary" | "adult";
+export type Level = (typeof academicLevelEnum.enumValues)[number];
 
 export const VERIFICATION: Record<TutorProfile["identityStatus"], { label: string; tone: Tone }> = {
   not_submitted: { label: "Not submitted", tone: "neutral" },
@@ -37,9 +37,21 @@ export async function getTutorProfile(tutorId: string) {
   return { profile: profile ?? null, subjects: subjectRows, examIds: examRows.map((e) => e.id), qualifications: quals };
 }
 
+/** How a tutor teaches; shown on their profile and used as a search hint. */
+export const TEACHING_METHODS = [
+  { value: "one_to_one", label: "One-to-one" },
+  { value: "small_group", label: "Small groups" },
+  { value: "exam_drills", label: "Past questions & exam drills" },
+  { value: "project_based", label: "Hands-on projects" },
+  { value: "practical_demo", label: "Practical demonstrations" },
+  { value: "homework_help", label: "Homework help" },
+  { value: "mentoring", label: "Mentoring & coaching" },
+  { value: "recorded_material", label: "Notes & recorded material" },
+] as const;
+
 export async function updateTutorProfile(
   tutorId: string,
-  input: { headline: string | null; bio: string | null; yearsExperience: number; offersPhysical: boolean; offersOnline: boolean; subjectIds: number[]; levels: Level[]; examIds: number[] },
+  input: { headline: string | null; bio: string | null; yearsExperience: number; offersPhysical: boolean; offersOnline: boolean; subjectIds: number[]; levels: Level[]; examIds: number[]; teachingMethods?: string[]; skills?: string | null; baseRateNgn?: string | null },
 ) {
   if (!input.offersPhysical && !input.offersOnline) throw new DomainError("Choose at least one teaching format.");
   await db.transaction(async (tx) => {
@@ -57,7 +69,18 @@ export async function updateTutorProfile(
 
     await tx
       .update(tutorProfiles)
-      .set({ headline: input.headline, bio: input.bio, yearsExperience: input.yearsExperience, offersPhysical: input.offersPhysical, offersOnline: input.offersOnline, isListed, updatedAt: new Date() })
+      .set({
+        headline: input.headline,
+        bio: input.bio,
+        yearsExperience: input.yearsExperience,
+        offersPhysical: input.offersPhysical,
+        offersOnline: input.offersOnline,
+        isListed,
+        ...(input.teachingMethods !== undefined ? { teachingMethods: input.teachingMethods.filter((m) => TEACHING_METHODS.some((t) => t.value === m)) } : {}),
+        ...(input.skills !== undefined ? { skills: input.skills } : {}),
+        ...(input.baseRateNgn !== undefined ? { baseRateNgn: input.baseRateNgn } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(tutorProfiles.userId, tutorId));
     await tx.delete(tutorSubjects).where(eq(tutorSubjects.tutorId, tutorId));
     if (validSubjects.length) await tx.insert(tutorSubjects).values(validSubjects.map((s) => ({ tutorId, subjectId: s.id, levels: input.levels })));

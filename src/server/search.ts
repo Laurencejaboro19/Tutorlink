@@ -63,7 +63,7 @@ export type TutorSearchResult = {
 };
 
 export const DEFAULT_PAGE_SIZE = 12;
-const LEVELS = new Set(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult"]);
+const LEVELS = new Set(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"]);
 
 function packageFilters(p: SearchParams): SQL {
   const parts: SQL[] = [sql`p.status = 'published'`];

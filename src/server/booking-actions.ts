@@ -10,6 +10,7 @@ import { parseForm, uuidSchema } from "@/lib/validation";
 import { cancelBooking, createBooking, markCompleted, recordTutorResponse, reportNoShow, submitReview } from "@/server/bookings";
 import { setMeetingLink } from "@/server/booking-queries";
 import { assertFeature } from "@/lib/features";
+import { assertGuardianOf } from "@/server/learners";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -32,6 +33,7 @@ const createSchema = z.object({
   addressNote: z.string().trim().max(300).optional().or(z.literal("")),
   studentNote: z.string().trim().max(1000).optional().or(z.literal("")),
   useCredits: z.string().optional(),
+  learnerId: z.union([z.literal(""), uuidSchema]).optional(),
 });
 
 export async function createBookingAction(_prev: R, formData: FormData): Promise<R> {
@@ -55,7 +57,11 @@ export async function createBookingAction(_prev: R, formData: FormData): Promise
         cityId = city.id;
       }
     }
+    // A guardian may book for a ward; the link is re-checked server-side.
+    const learnerId = d.learnerId ? d.learnerId : null;
+    if (learnerId) await assertGuardianOf(user.id, learnerId);
     const { booking, payment } = await createBooking({
+      learnerId,
       studentId: user.id,
       packageId: d.packageId,
       startsAt: new Date(d.startsAt),

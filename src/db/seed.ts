@@ -4,9 +4,10 @@
  * Seeds Nigeria locations, subjects, exams, subscription plans. Never seeds demo
  * users or financial rows — see scripts/demo-data.ts for a clearly separate demo set.
  */
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "./index";
-import { cities, exams, lgas, states, subjects, subscriptionPlans } from "./schema";
+import { cities, courseCategories, educationLevels, exams, lgas, states, subjects, subscriptionPlans } from "./schema";
+import { categoriesSeed, coursesSeed, educationLevelsSeed } from "./seed-data/catalogue";
 import lgaData from "./seed-data/nigeria-lgas.json";
 import { curatedCities, examsSeed, subjectsSeed } from "./seed-data/nigeria-cities";
 
@@ -31,11 +32,34 @@ export async function seedReferenceData() {
     }
   }
 
-  for (const sub of subjectsSeed) {
+  // Course catalogue. Insert-only: admins own the catalogue after the first seed (renames,
+  // moves, archiving and new courses made in Admin → Courses survive every deploy).
+  const catIds = new Map<string, number>();
+  for (const c of categoriesSeed) {
+    const parentId = c.parent ? (catIds.get(c.parent) ?? null) : null;
+    await db
+      .insert(courseCategories)
+      .values({ slug: c.slug, name: c.name, parentId, icon: c.icon ?? null, description: c.description ?? null, sortOrder: c.sortOrder })
+      .onConflictDoNothing({ target: courseCategories.slug });
+    const row = await db.query.courseCategories.findFirst({ where: eq(courseCategories.slug, c.slug) });
+    if (row) catIds.set(c.slug, row.id);
+  }
+  const catNames = new Map(categoriesSeed.map((c) => [c.slug, c.name]));
+  const legacy = new Map(subjectsSeed.map((s) => [s.slug, s]));
+  for (const course of coursesSeed) {
+    const categoryId = catIds.get(course.category) ?? null;
     await db
       .insert(subjects)
-      .values(sub)
-      .onConflictDoUpdate({ target: subjects.slug, set: { name: sub.name, category: sub.category } });
+      .values({ slug: course.slug, name: legacy.get(course.slug)?.name ?? course.name, category: catNames.get(course.category) ?? "Other", categoryId, levels: course.levels ?? [], tags: course.tags ?? [] })
+      .onConflictDoNothing({ target: subjects.slug });
+    // Existing rows from before the catalogue: attach them to a category once, never move them again.
+    if (categoryId) await db.update(subjects).set({ categoryId, category: catNames.get(course.category) ?? "Other", levels: course.levels ?? [] }).where(and(eq(subjects.slug, course.slug), isNull(subjects.categoryId)));
+  }
+  for (const s of subjectsSeed) {
+    await db.insert(subjects).values(s).onConflictDoNothing({ target: subjects.slug });
+  }
+  for (const lv of educationLevelsSeed) {
+    await db.insert(educationLevels).values(lv).onConflictDoNothing({ target: educationLevels.code });
   }
   for (const ex of examsSeed) {
     await db.insert(exams).values(ex).onConflictDoUpdate({ target: exams.slug, set: { name: ex.name } });

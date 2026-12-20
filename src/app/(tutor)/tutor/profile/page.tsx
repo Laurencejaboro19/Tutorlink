@@ -7,7 +7,7 @@ import { blobConfigured } from "@/lib/blob";
 import { listDocuments, parseDocumentRef } from "@/server/documents";
 import { listProfilePhotos } from "@/server/profile-images";
 import { listExams, listSubjects } from "@/server/reference";
-import { getTutorProfile, IDENTITY_DOCUMENT_TYPES, listingRequirements, VERIFICATION } from "@/server/tutor-profile";
+import { getTutorProfile, IDENTITY_DOCUMENT_TYPES, listingRequirements, TEACHING_METHODS, VERIFICATION } from "@/server/tutor-profile";
 import { IdentityForm, ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton, ReplaceQualificationFileForm } from "./profile-forms";
 
 export const metadata = { title: "Profile & verification" };
@@ -124,7 +124,11 @@ export default async function TutorProfilePage() {
                 subjectIds: mySubjects.map((s) => s.id),
                 levels,
                 examIds,
+                teachingMethods: profile?.teachingMethods ?? [],
+                skills: profile?.skills ?? null,
+                baseRateNgn: profile?.baseRateNgn ?? null,
               }}
+              methods={TEACHING_METHODS}
               subjects={subjects.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
               exams={exams.map((e) => ({ id: e.id, name: e.name }))}
             />

@@ -13,7 +13,7 @@ const STEPS = ["verify_email", "location", "role", "profile"] as const;
 export default async function OnboardingPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.onboardingStep === "complete") redirect(user.isStudent ? "/dashboard" : "/tutor");
+  if (user.onboardingStep === "complete") redirect(user.isGuardian && !user.isTutor ? "/dashboard/learners" : user.isStudent ? "/dashboard" : "/tutor");
   const idx = STEPS.indexOf(user.onboardingStep as (typeof STEPS)[number]);
   const states = await listStates();
   const subjects = user.isTutor ? await listSubjects() : [];

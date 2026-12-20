@@ -5,7 +5,7 @@ import { assertRole } from "@/lib/auth";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
 import { addProfilePhoto, removeProfilePhoto } from "@/server/profile-images";
-import { addQualification, IDENTITY_DOCUMENT_TYPES, removeQualification, replaceQualificationDocument, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
+import { addQualification, IDENTITY_DOCUMENT_TYPES, TEACHING_METHODS, removeQualification, replaceQualificationDocument, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -22,8 +22,16 @@ const profileSchema = z.object({
   offersPhysical: z.string().optional(),
   offersOnline: z.string().optional(),
   subjectIds: z.array(z.coerce.number().int().positive()).optional(),
-  levels: z.array(z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult"])).optional(),
+  levels: z.array(z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"])).optional(),
   examIds: z.array(z.coerce.number().int().positive()).optional(),
+  teachingMethods: z.array(z.enum(TEACHING_METHODS.map((m) => m.value) as [string, ...string[]])).optional(),
+  skills: z.string().trim().max(1000, "Keep skills under 1000 characters").optional().default(""),
+  baseRateNgn: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => v.replace(/[,₦\s]/g, ""))
+    .refine((v) => v === "" || (/^\d+(\.\d{1,2})?$/.test(v) && Number(v) <= 10_000_000), "Enter a valid amount"),
 });
 
 export async function updateTutorProfileAction(_prev: R, formData: FormData): Promise<R> {
@@ -44,6 +52,9 @@ export async function updateTutorProfileAction(_prev: R, formData: FormData): Pr
       subjectIds: d.subjectIds,
       levels: d.levels,
       examIds: d.examIds ?? [],
+      teachingMethods: d.teachingMethods ?? [],
+      skills: d.skills || null,
+      baseRateNgn: d.baseRateNgn || null,
     });
     return succeed(undefined, "Profile saved.");
   } catch (e) {

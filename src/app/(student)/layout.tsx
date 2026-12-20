@@ -6,7 +6,7 @@ export default async function StudentLayout({ children }: { children: React.Reac
   return (
     <>
       <AppHeader user={user} />
-      <Workspace nav={studentNav} title="Student">
+      <Workspace nav={studentNav} title={user.isGuardian ? "Family & learning" : "Student"}>
         {children}
       </Workspace>
       <SiteFooter />

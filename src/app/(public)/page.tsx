@@ -1,23 +1,35 @@
 import Link from "next/link";
 import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { lgas, subjects, tutorProfiles } from "@/db/schema";
+import { lgas, tutorProfiles } from "@/db/schema";
 import { buttonClass } from "@/components/ui";
-import { listStates } from "@/server/reference";
+import { listStates, listSubjects } from "@/server/reference";
+import { catalogueTree, type CategoryNode, type CourseRow } from "@/server/catalogue";
 import { HomeSearch } from "./home-search";
 
+function courseCount(n: CategoryNode): number {
+  return n.courses.length + n.children.reduce((a, c) => a + courseCount(c), 0);
+}
+
 export default async function HomePage() {
-  const [states, subjectRows, [{ n: tutorCount }], [{ n: lgaCount }]] = await Promise.all([
+  const [states, subjectRows, { roots }, [{ n: tutorCount }], [{ n: lgaCount }]] = await Promise.all([
     listStates(),
-    db.select({ id: subjects.id, name: subjects.name, slug: subjects.slug, category: subjects.category }).from(subjects).where(eq(subjects.active, true)),
+    listSubjects(),
+    catalogueTree(),
     db.select({ n: count() }).from(tutorProfiles).where(eq(tutorProfiles.isListed, true)),
     db.select({ n: count() }).from(lgas),
   ]);
 
+  const flat = roots.flatMap(function all(n: CategoryNode): CourseRow[] {
+    return [...n.courses, ...n.children.flatMap(all)];
+  });
+  const popular = [...flat].sort((a, b) => Number(b.featured) - Number(a.featured) || b.tutors - a.tutors || b.bookings - a.bookings).slice(0, 12);
   return (
     <>
-      <section className="border-b border-ink-100 bg-gradient-to-b from-brand-50/70 to-canvas">
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
+      <section className="relative overflow-hidden border-b border-ink-100 bg-gradient-to-b from-brand-50/70 to-canvas">
+        <div className="tl-blob -left-24 -top-24 h-72 w-72 bg-brand-300" aria-hidden="true" />
+        <div className="tl-blob -right-20 top-32 h-64 w-64 bg-teal-300 [animation-delay:-6s]" aria-hidden="true" />
+        <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
             <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-teal-700 shadow-[var(--shadow-card)]">
               <span className="h-2 w-2 rounded-full bg-teal-500" aria-hidden="true" /> Built for Nigeria · {lgaCount} LGAs covered
@@ -64,18 +76,33 @@ export default async function HomePage() {
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold text-ink-900">Popular subjects</h2>
-            <p className="mt-1 text-ink-500">From Common Entrance to university-level courses.</p>
+            <h2 className="text-2xl font-bold text-ink-900">Learn anything, from Primary 1 to PhD</h2>
+            <p className="mt-1 text-ink-500">School subjects and exams, practical skills, and technical careers.</p>
           </div>
-          <Link href="/tutors" className="text-sm font-semibold text-brand-600 hover:underline">
-            Browse all tutors →
+          <Link href="/courses" className="text-sm font-semibold text-brand-600 hover:underline">
+            All courses →
           </Link>
         </div>
+        <div className="tl-stagger mt-6 grid gap-4 md:grid-cols-3">
+          {roots.map((r) => (
+            <Link key={r.id} href={`/courses#${r.slug}`} className="tl-card tl-card-hover group block p-6">
+              <span className="text-3xl transition-transform duration-300 group-hover:scale-110 inline-block" aria-hidden="true">
+                {r.icon}
+              </span>
+              <h3 className="mt-3 text-lg font-bold text-ink-900">{r.name}</h3>
+              <p className="mt-1 text-sm text-ink-500">{r.description}</p>
+              <p className="mt-3 text-xs font-semibold text-brand-600">{courseCount(r)} courses →</p>
+            </Link>
+          ))}
+        </div>
         <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {subjectRows.slice(0, 12).map((s) => (
-            <Link key={s.id} href={`/tutors?subject=${s.id}`} className="tl-card flex items-center justify-between px-4 py-3 transition-colors hover:border-brand-200">
-              <span className="font-medium text-ink-900">{s.name}</span>
-              <span className="text-xs text-ink-400">{s.category}</span>
+          {popular.map((s) => (
+            <Link key={s.id} href={`/tutors?subject=${s.id}`} className="tl-card tl-card-hover flex items-center justify-between px-4 py-3">
+              <span className="font-medium text-ink-900">
+                {s.icon && <span aria-hidden="true">{s.icon} </span>}
+                {s.name}
+              </span>
+              <span className="text-xs text-ink-400">{s.tutors > 0 ? `${s.tutors} tutors` : ""}</span>
             </Link>
           ))}
         </div>

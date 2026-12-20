@@ -12,6 +12,7 @@ import { quoteBooking } from "@/server/bookings";
 import { creditBalance } from "@/server/credits";
 import { levelLabel, listStates } from "@/server/reference";
 import { BookingForm } from "./booking-form";
+import { bookableLearners } from "@/server/learners";
 
 export const metadata = { title: "Book a session" };
 export const dynamic = "force-dynamic";
@@ -47,7 +48,7 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
 
   const canPhysical = (pkg.format === "physical" || pkg.format === "hybrid") && tutor.offersPhysical;
   const canOnline = (pkg.format === "online" || pkg.format === "hybrid") && tutor.offersOnline;
-  const [quoteNoCredits, quoteWithCredits, balance, states, maxPct, slotsPhysical, slotsOnline, maxDays, freeCancelHours, lateRefundPct] = await Promise.all([
+  const [quoteNoCredits, quoteWithCredits, balance, states, maxPct, slotsPhysical, slotsOnline, maxDays, freeCancelHours, lateRefundPct, learners] = await Promise.all([
     quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: false }),
     quoteBooking({ packageId: pkg.id, studentId: user.id, useCredits: true }),
     creditBalance(user.id),
@@ -58,6 +59,7 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
     getSetting("booking.max_days_ahead"),
     getSetting("booking.free_cancel_hours"),
     getSetting("booking.late_cancel_refund_pct"),
+    bookableLearners(user.id),
   ]);
 
   if (!canPhysical && !canOnline) {
@@ -89,6 +91,7 @@ export default async function BookPage({ params }: PageProps<"/book/[packageId]"
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
         <div className="order-2 lg:order-1">
           <BookingForm
+            learners={learners}
             packageId={pkg.id}
             canPhysical={canPhysical}
             canOnline={canOnline}

@@ -13,7 +13,7 @@ const packageSchema = z.object({
   title: z.string().trim().min(5, "Title must be at least 5 characters").max(120, "Title must be 120 characters or fewer"),
   description: z.string().trim().min(40, "Describe the package in at least 40 characters").max(3000, "Description must be 3000 characters or fewer"),
   subjectId: z.coerce.number().int().positive("Choose a subject"),
-  level: z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult"], { message: "Choose a level" }),
+  level: z.enum(["primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"], { message: "Choose a level" }),
   examId: z
     .union([z.string(), z.number()])
     .optional()
