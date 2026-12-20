@@ -1,3 +1,4 @@
+import { StepUpBanner } from "../_components/step-up";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { listSettingsWithValues } from "@/server/admin";
@@ -8,7 +9,7 @@ export const metadata = { title: "Platform settings · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminSettingsPage() {
-  await requireAdmin(["super"]);
+  await requireAdmin("settings.manage");
   const settings = await listSettingsWithValues();
   const groups = new Map<string, typeof settings>();
   for (const s of settings) {
@@ -18,6 +19,7 @@ export default async function AdminSettingsPage() {
   return (
     <>
       <PageHeader title="Platform settings" description="Commercial policies and limits. Every change is audited with the previous and new value and takes effect within 30 seconds." />
+      <StepUpBanner returnTo="/admin/settings" />
       <Alert tone="warning" className="mb-6">
         Settings change behaviour for everyone immediately. Prices and commissions already snapshotted on bookings are never altered.
       </Alert>

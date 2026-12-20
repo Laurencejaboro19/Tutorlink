@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, loadAdminPermissions } from "@/lib/auth";
 import { openDocumentForViewer } from "@/server/documents";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/documents/[id]"
   const user = await getCurrentUser();
   if (!user) return notFound();
   try {
-    const { meta, bytes, contentType } = await openDocumentForViewer(id, { id: user.id, adminRole: user.adminRole });
+    const permissions = user.adminRole ? await loadAdminPermissions(user.id, user.adminRole) : undefined;
+    const { meta, bytes, contentType } = await openDocumentForViewer(id, { id: user.id, adminRole: user.adminRole, permissions });
     return new NextResponse(new Uint8Array(bytes), {
       status: 200,
       headers: {

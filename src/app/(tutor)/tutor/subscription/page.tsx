@@ -9,7 +9,7 @@ import { getSetting } from "@/lib/settings";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { flutterwaveConfigured } from "@/server/flutterwave";
 import { getActivePlan, listPlans, type PlanCode } from "@/server/plans";
-import { CancelPlanForm, StartPlanForm } from "./subscription-forms";
+import { CancelPlanForm, RedeemCodeForm, StartPlanForm } from "./subscription-forms";
 
 export const metadata = { title: "Subscription" };
 export const dynamic = "force-dynamic";
@@ -38,7 +38,7 @@ function statusLabel(s: SubStatus): { label: string; tone: Tone } {
 }
 
 function sourceLabel(s: SubSource) {
-  return s === "paid" ? "Paid" : s === "promotional" ? "Reward (promotional)" : "Granted by TutorLink-NG";
+  return s === "paid" ? "Paid" : s === "promotional" ? "Reward (promotional)" : s === "complimentary" ? "Complimentary" : s === "activation_code" ? "Activation code" : "Granted by TutorLink-NG";
 }
 
 export default async function SubscriptionPage({ searchParams }: PageProps<"/tutor/subscription">) {
@@ -210,6 +210,13 @@ export default async function SubscriptionPage({ searchParams }: PageProps<"/tut
       </div>
 
       {/* Rules */}
+      <Card className="mt-6">
+        <CardHeader title="Have an activation code?" description="Codes from TutorLink-NG campaigns and partners unlock Premium or Premium+ without payment." />
+        <div className="px-5 pb-5">
+          <RedeemCodeForm />
+        </div>
+      </Card>
+
       <Card className="mt-6">
         <CardHeader title="How renewals, upgrades and cancellations work" />
         <ul className="space-y-2 px-5 pb-5 text-sm text-ink-700">

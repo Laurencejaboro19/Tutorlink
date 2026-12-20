@@ -229,9 +229,9 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: Tone }) {
   return (
-    <div className="tl-card px-5 py-4">
+    <div className="tl-card tl-card-hover px-5 py-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">{label}</p>
-      <p className={cn("mt-1 text-2xl font-bold text-ink-900", tone === "teal" && "text-teal-600", tone === "brand" && "text-brand-600")}>{value}</p>
+      <p className={cn("mt-1 text-2xl font-bold tabular-nums text-ink-900", tone === "teal" && "text-teal-600", tone === "brand" && "text-brand-600", tone === "danger" && "text-danger-600", tone === "warning" && "text-warning-600", tone === "success" && "text-success-600")}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-ink-500">{hint}</p>}
     </div>
   );

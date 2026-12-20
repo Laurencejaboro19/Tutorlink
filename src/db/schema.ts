@@ -32,7 +32,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 export const accountStatusEnum = pgEnum("account_status", ["active", "suspended", "deleted"]);
-export const adminRoleEnum = pgEnum("admin_role", ["super", "moderator", "finance"]);
+export const adminRoleEnum = pgEnum("admin_role", ["super", "moderator", "finance", "admin", "support", "security", "verification", "content", "analyst"]);
 export const onboardingStepEnum = pgEnum("onboarding_step", [
   "verify_email",
   "location",
@@ -65,7 +65,7 @@ export const subscriptionStatusEnum = pgEnum("subscription_status", [
   "cancelled",
   "expired",
 ]);
-export const subscriptionSourceEnum = pgEnum("subscription_source", ["paid", "promotional", "admin_grant"]);
+export const subscriptionSourceEnum = pgEnum("subscription_source", ["paid", "promotional", "admin_grant", "complimentary", "activation_code"]);
 export const paymentPurposeEnum = pgEnum("payment_purpose", ["booking", "subscription"]);
 export const paymentStatusEnum = pgEnum("payment_status", [
   "initiated",
@@ -179,6 +179,8 @@ export const users = pgTable(
     avatarUrl: text("avatar_url"),
     isStudent: boolean("is_student").notNull().default(false),
     isTutor: boolean("is_tutor").notNull().default(false),
+    // A parent/guardian who manages learner profiles for children or wards (see guardian tables).
+    isGuardian: boolean("is_guardian").notNull().default(false),
     adminRole: adminRoleEnum("admin_role"),
     status: accountStatusEnum("status").notNull().default("active"),
     onboardingStep: onboardingStepEnum("onboarding_step").notNull().default("verify_email"),
@@ -193,6 +195,13 @@ export const users = pgTable(
     emailPrefs: jsonb("email_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
     // Appearance: "light" | "dark" | "system". Synced to the browser so it follows the user across devices.
     themePref: varchar("theme_pref", { length: 8 }).notNull().default("system"),
+    // Admin two-step sign-in (TOTP). Secret is AES-GCM encrypted (lib/crypto); recovery codes are sha256 hashes.
+    mfaSecret: text("mfa_secret"),
+    mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
+    mfaRecoveryHashes: jsonb("mfa_recovery_hashes").$type<string[]>(),
+    // Risk management by admins (never shown to the user).
+    flaggedAt: timestamp("flagged_at", { withTimezone: true }),
+    flagReason: text("flag_reason"),
     referredByUserId: uuid("referred_by_user_id"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -216,6 +225,9 @@ export const sessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     userAgent: text("user_agent"),
     ip: varchar("ip", { length: 64 }),
+    // Last time this session passed a TOTP check (admin step-up for sensitive actions).
+    mfaVerifiedAt: timestamp("mfa_verified_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("sessions_token_hash_uq").on(t.tokenHash), index("sessions_user_idx").on(t.userId)],
@@ -467,6 +479,8 @@ export const subscriptions = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     paymentId: uuid("payment_id"),
     grantReason: text("grant_reason"),
+    grantedBy: uuid("granted_by"),
+    lifetime: boolean("lifetime").notNull().default(false),
     idempotencyKey: varchar("idempotency_key", { length: 160 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1065,4 +1079,74 @@ export const cronRuns = pgTable(
     error: text("error"),
   },
   (t) => [uniqueIndex("cron_runs_key_uq").on(t.runKey)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Administration: permissions, notes, premium codes                   */
+/* ------------------------------------------------------------------ */
+
+/** Per-admin permission grants (granted=true) or revocations (granted=false) on top of the role. */
+export const adminPermissionOverrides = pgTable(
+  "admin_permission_overrides",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    permission: varchar("permission", { length: 40 }).notNull(),
+    granted: boolean("granted").notNull(),
+    setBy: uuid("set_by").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.permission] })],
+);
+
+/** Internal admin notes on a user. Append-only; never shown to the user. */
+export const adminNotes = pgTable(
+  "admin_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    subjectUserId: uuid("subject_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_notes_subject_idx").on(t.subjectUserId, t.createdAt)],
+);
+
+/** Premium activation codes. Only a sha256 hash is stored; the plaintext is shown once at creation. */
+export const premiumCodes = pgTable(
+  "premium_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    hint: varchar("hint", { length: 12 }).notNull(), // last 4 characters, for admins to recognise a code
+    planCode: planCodeEnum("plan_code").notNull(),
+    durationDays: integer("duration_days"), // null = lifetime
+    maxRedemptions: integer("max_redemptions").notNull().default(1),
+    redeemedCount: integer("redeemed_count").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    label: varchar("label", { length: 120 }),
+    createdBy: uuid("created_by").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("premium_codes_hash_uq").on(t.codeHash)],
+);
+
+export const premiumCodeRedemptions = pgTable(
+  "premium_code_redemptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    codeId: uuid("code_id")
+      .notNull()
+      .references(() => premiumCodes.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    subscriptionId: uuid("subscription_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("premium_code_redemptions_uq").on(t.codeId, t.userId)],
 );

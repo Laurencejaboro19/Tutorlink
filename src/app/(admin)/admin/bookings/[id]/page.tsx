@@ -16,7 +16,7 @@ export default async function AdminBookingDetailPage({ params }: PageProps<"/adm
   const d = await getBookingDetail(id);
   if (!d) notFound();
   const b = d.booking;
-  const canMod = viewer.adminRole === "super" || viewer.adminRole === "moderator";
+  const canMod = viewer.permissions.has("bookings.oversee");
   const cancellable = ["confirmed", "pending_payment"].includes(b.status);
   return (
     <>

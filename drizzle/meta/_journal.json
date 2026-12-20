@@ -43,6 +43,13 @@
       "when": 1797781717167,
       "tag": "0005_theme_pref",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797782801152,
+      "tag": "0006_admin_roles_premium",
+      "breakpoints": true
     }
   ]
 }

@@ -6,7 +6,9 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
-import { oneTimeTokens, sessions, users } from "@/db/schema";
+import { adminPermissionOverrides, oneTimeTokens, sessions, users } from "@/db/schema";
+import { effectivePermissions, STEP_UP_PERMISSIONS, type AdminRole, type Permission } from "./permissions";
+import { getSetting } from "./settings";
 
 export const SESSION_COOKIE = "tl_session";
 const SESSION_DAYS = 30;
@@ -89,20 +91,27 @@ export function clientIp(h: Headers) {
   return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "").trim().slice(0, 64) || null;
 }
 
-/** Resolve the signed-in user for this request (memoised per request). */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+export type CurrentSession = typeof sessions.$inferSelect;
+
+/** Resolve the signed-in user and their session row for this request (memoised per request). */
+export const getCurrentSession = cache(async (): Promise<{ user: CurrentUser; session: CurrentSession } | null> => {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = await db
-    .select({ user: users })
+    .select({ user: users, session: sessions })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date()), isNull(users.deletedAt)))
     .limit(1);
-  const user = row[0]?.user ?? null;
-  if (!user || user.status === "suspended") return null;
-  return user;
+  const hit = row[0];
+  if (!hit || hit.user.status === "suspended") return null;
+  return hit;
+});
+
+/** Resolve the signed-in user for this request (memoised per request). */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  return (await getCurrentSession())?.user ?? null;
 });
 
 /* ---------- guards (server-side authorisation) ---------- */
@@ -135,12 +144,43 @@ export async function requireTutor() {
   return user;
 }
 
-export type AdminRole = "super" | "moderator" | "finance";
+export type { AdminRole, Permission } from "./permissions";
 
-export async function requireAdmin(allowed: AdminRole[] = ["super", "moderator", "finance"]) {
+export type AdminUser = CurrentUser & { adminRole: AdminRole; permissions: Set<Permission> };
+
+/** Effective permissions for an admin (role defaults + per-admin overrides; super = everything). */
+export const loadAdminPermissions = cache(async (userId: string, role: AdminRole | null): Promise<Set<Permission>> => {
+  if (!role) return new Set();
+  if (role === "super") return effectivePermissions("super");
+  const overrides = await db
+    .select({ permission: adminPermissionOverrides.permission, granted: adminPermissionOverrides.granted })
+    .from(adminPermissionOverrides)
+    .where(eq(adminPermissionOverrides.userId, userId));
+  return effectivePermissions(role, overrides);
+});
+
+/** Is two-step sign-in satisfied for this admin session (enrolled, and verified in this session)? */
+export async function adminMfaState(user: CurrentUser, session: CurrentSession): Promise<"ok" | "setup" | "verify"> {
+  const required = await getSetting("security.admin_mfa_required");
+  if (!user.mfaEnabledAt) return required ? "setup" : "ok";
+  return session.mfaVerifiedAt ? "ok" : "verify";
+}
+
+/**
+ * Page guard for the admin area. `need` is a permission (or list, any-of). With no `need`,
+ * any admin role may enter. Two-step sign-in is enforced here for every admin page.
+ */
+export async function requireAdmin(need?: Permission | Permission[]): Promise<AdminUser> {
   const user = await requireUser();
-  if (!user.adminRole || !allowed.includes(user.adminRole)) redirect("/");
-  return user as CurrentUser & { adminRole: AdminRole };
+  const current = await getCurrentSession();
+  if (!user.adminRole || !current) redirect("/");
+  const mfa = await adminMfaState(user, current.session);
+  if (mfa === "setup") redirect("/security/two-step?setup=1");
+  if (mfa === "verify") redirect("/security/two-step?next=/admin");
+  const permissions = await loadAdminPermissions(user.id, user.adminRole);
+  const needs = need === undefined ? [] : Array.isArray(need) ? need : [need];
+  if (needs.length && !needs.some((p) => permissions.has(p))) redirect("/admin?denied=1");
+  return Object.assign(user, { adminRole: user.adminRole as AdminRole, permissions });
 }
 
 /** Variant for server actions / route handlers: throws instead of redirecting. */
@@ -158,10 +198,27 @@ export async function assertRole(role: "student" | "tutor") {
   return user;
 }
 
-export async function assertAdmin(allowed: AdminRole[] = ["super", "moderator", "finance"]) {
-  const user = await assertUser();
-  if (!user.adminRole || !allowed.includes(user.adminRole)) throw new AuthError("Admin access required.");
-  return user as CurrentUser & { adminRole: AdminRole };
+/**
+ * Action guard: the caller must be an admin holding `need` (any-of), with two-step sign-in
+ * satisfied. Permissions in STEP_UP_PERMISSIONS also need a recent two-step confirmation
+ * (see confirmStepUp) — the service layer re-checks the permission on the actor.
+ */
+export async function assertAdmin(need?: Permission | Permission[]): Promise<AdminUser> {
+  const current = await getCurrentSession();
+  if (!current) throw new AuthError("Please sign in.", 401);
+  const { user, session } = current;
+  if (!user.adminRole) throw new AuthError("Admin access required.");
+  const mfa = await adminMfaState(user, session);
+  if (mfa !== "ok") throw new AuthError("Confirm your two-step sign-in code first (Security → Two-step sign-in).");
+  const permissions = await loadAdminPermissions(user.id, user.adminRole);
+  const needs = need === undefined ? [] : Array.isArray(need) ? need : [need];
+  if (needs.length && !needs.some((p) => permissions.has(p))) throw new AuthError("You don't have permission to do that.");
+  if (needs.length && needs.every((p) => STEP_UP_PERMISSIONS.includes(p))) {
+    const minutes = await getSetting("security.step_up_minutes");
+    const fresh = session.mfaVerifiedAt && Date.now() - session.mfaVerifiedAt.getTime() < minutes * 60_000;
+    if (user.mfaEnabledAt && !fresh) throw new AuthError("For your security, enter your current two-step code to confirm this action.");
+  }
+  return Object.assign(user, { adminRole: user.adminRole as AdminRole, permissions });
 }
 
 /* ---------- one-time tokens (email verification / password reset) ---------- */

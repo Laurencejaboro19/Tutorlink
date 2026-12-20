@@ -10,6 +10,7 @@ import { CATEGORY_KEYS, effectivePrefs, type CategoryKey } from "@/lib/notificat
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, phoneSchema } from "@/lib/validation";
 import { removeAvatar, setAvatar } from "@/server/profile-images";
+import { assertFeature } from "@/lib/features";
 
 
 type R = ActionResult<{ redirectTo?: string }> | null;
@@ -64,6 +65,11 @@ function pickPhoto(formData: FormData): File | null {
 }
 
 export async function uploadAvatarAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    await assertFeature("uploads");
+  } catch (e) {
+    return toActionError(e);
+  }
   try {
     const user = await assertUser();
     const file = pickPhoto(formData);

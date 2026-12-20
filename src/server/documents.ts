@@ -4,7 +4,8 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { documents } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { AuthError, type AdminRole } from "@/lib/auth";
+import { AuthError } from "@/lib/auth";
+import { effectivePermissions, type AdminRole, type Permission } from "@/lib/permissions";
 import { buildStorageKey, deleteDocument, getDocument, putDocument, sanitiseFileName } from "@/lib/blob";
 import {
   ALLOWED_DOCUMENT_TYPES,
@@ -76,7 +77,7 @@ const metaColumns = {
   createdAt: documents.createdAt,
 } as const;
 
-export type Viewer = { id: string; adminRole?: AdminRole | null };
+export type Viewer = { id: string; adminRole?: AdminRole | null; permissions?: Set<Permission> };
 
 /* ------------------------------------------------------------------ */
 /* Reference helpers (legacy free text vs uploaded file)               */
@@ -154,7 +155,7 @@ export async function uploadDocument({ ownerId, kind, file }: { ownerId: string;
 /* ------------------------------------------------------------------ */
 
 function canReview(viewer: Viewer): boolean {
-  return viewer.adminRole === "super" || viewer.adminRole === "moderator";
+  return (viewer.permissions ?? effectivePermissions(viewer.adminRole)).has("documents.view");
 }
 
 async function loadRow(documentId: string) {

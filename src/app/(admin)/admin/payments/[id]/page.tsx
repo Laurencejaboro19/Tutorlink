@@ -17,7 +17,7 @@ export default async function AdminPaymentDetailPage({ params }: PageProps<"/adm
   const d = await getPaymentDetail(id);
   if (!d) notFound();
   const p = d.payment;
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canFinance = viewer.permissions.has("finance.payments");
   return (
     <>
       <PageHeader eyebrow={<Link href="/admin/payments" className="hover:underline">← Payments</Link>} title={p.reference} description={`${humanize(p.purpose)} · ${formatNgn(p.amountNgn)}`} action={<StatusBadge status={p.status} />} />

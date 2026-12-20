@@ -16,7 +16,7 @@ export default async function AdminReportDetailPage({ params }: PageProps<"/admi
   if (!d) notFound();
   const r = d.report;
   const t = d.target;
-  const canMod = viewer.adminRole === "super" || viewer.adminRole === "moderator";
+  const canMod = viewer.permissions.has("content.moderate");
   const reasonText = `Report ${r.id.slice(0, 8)}: ${humanize(r.reason)}${r.details ? ` — ${r.details.slice(0, 200)}` : ""}`;
   const closed = r.status === "resolved" || r.status === "dismissed";
   return (

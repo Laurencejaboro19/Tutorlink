@@ -31,7 +31,8 @@ import {
   webhookEvents,
 } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { AuthError, type AdminRole } from "@/lib/auth";
+import { AuthError } from "@/lib/auth";
+import { effectivePermissions, type AdminRole, type Permission } from "@/lib/permissions";
 import { fromKobo, ngn, toKobo, type Ngn } from "@/lib/money";
 import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
@@ -53,16 +54,25 @@ import { grantPromotionalMonth } from "./subscriptions";
  *   moderator users (suspend), tutor verification, challenge review, reports, bookings oversight
  *   finance   payments reconciliation, refunds, payouts, rewards, subscriptions, credit adjustments
  */
-export type AdminActor = { id: string; adminRole?: AdminRole | null };
+export type AdminActor = { id: string; adminRole?: AdminRole | null; permissions?: Set<Permission> };
 
 export const PAGE_SIZE = 25;
-const ALL: AdminRole[] = ["super", "moderator", "finance"];
-const MOD: AdminRole[] = ["super", "moderator"];
-const FIN: AdminRole[] = ["super", "finance"];
-const SUPER: AdminRole[] = ["super"];
 
+/**
+ * Service-layer permission check (the action layer checks too, this one is what tests and
+ * every caller rely on). Uses the actor's loaded permissions when present (role defaults
+ * plus overrides), otherwise the role defaults. Returns the role for the audit trail.
+ */
+export function requirePermission(actor: AdminActor, permission: Permission): AdminRole {
+  if (!actor?.adminRole) throw new AuthError("Admin access required.");
+  const set = actor.permissions ?? effectivePermissions(actor.adminRole);
+  if (!set.has(permission)) throw new AuthError("You don't have permission to do that.");
+  return actor.adminRole;
+}
+
+/** @deprecated role lists are replaced by permissions; kept for older callers. */
 export function requireRole(actor: AdminActor, allowed: AdminRole[]): AdminRole {
-  if (!actor?.adminRole || !allowed.includes(actor.adminRole)) throw new AuthError("Admin access required.");
+  if (!actor?.adminRole || !(actor.adminRole === "super" || allowed.includes(actor.adminRole))) throw new AuthError("Admin access required.");
   return actor.adminRole;
 }
 
@@ -168,13 +178,23 @@ export async function recentAudit(limit = 10) {
 /* Users                                                               */
 /* ------------------------------------------------------------------ */
 
-export async function listUsers(f: { q?: string; role?: string; status?: string; page?: number }) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function listUsers(f: { q?: string; role?: string; status?: string; plan?: string; flagged?: string; page?: number }) {
   const p = page(f.page);
   const conds: SQL[] = [];
-  if (f.q) conds.push(or(ilike(users.email, `%${f.q}%`), ilike(users.fullName, `%${f.q}%`))!);
+  const q = f.q?.trim();
+  // Search by name, email, phone or the exact user id.
+  if (q) conds.push(UUID_RE.test(q) ? eq(users.id, q) : or(ilike(users.email, `%${q}%`), ilike(users.fullName, `%${q}%`), ilike(users.phone, `%${q}%`))!);
   if (f.role === "student") conds.push(eq(users.isStudent, true));
   if (f.role === "tutor") conds.push(eq(users.isTutor, true));
+  if (f.role === "guardian") conds.push(sql`${users.isGuardian}`);
   if (f.role === "admin") conds.push(sql`${users.adminRole} is not null`);
+  if (f.flagged === "1") conds.push(sql`${users.flaggedAt} is not null`);
+  if (f.plan === "premium" || f.plan === "free") {
+    const premiumExists = sql`exists (select 1 from ${subscriptions} s where s.tutor_id = ${users.id} and s.status = 'active' and s.starts_at <= now() and s.ends_at > now() and s.plan_code <> 'free')`;
+    conds.push(f.plan === "premium" ? premiumExists : sql`not ${premiumExists}`);
+  }
   if (f.status === "active" || f.status === "suspended" || f.status === "deleted") conds.push(eq(users.status, f.status));
   // Removed accounts only show when the "Removed" status filter asks for them.
   else conds.push(sql`${users.status} <> 'deleted'`);
@@ -226,7 +246,7 @@ export async function auditTrailFor(targetType: string, targetId: string, limit 
 }
 
 export async function suspendUser(actor: AdminActor, userId: string, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "users.moderate");
   if (userId === actor.id) throw new DomainError("You cannot suspend your own account.");
   return db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
@@ -256,7 +276,7 @@ const OPEN_BOOKING_STATUSES = ["hold", "pending_payment", "confirmed", "disputed
  * that has nobody on the other side.
  */
 export async function removeUser(actor: AdminActor, userId: string, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "users.moderate");
   if (userId === actor.id) throw new DomainError("You cannot remove your own account.");
   const result = await db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
@@ -319,7 +339,7 @@ export async function removeUser(actor: AdminActor, userId: string, reason: stri
 }
 
 export async function unsuspendUser(actor: AdminActor, userId: string, note: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "users.moderate");
   return db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!u) throw new DomainError("User not found.");
@@ -331,7 +351,7 @@ export async function unsuspendUser(actor: AdminActor, userId: string, note: str
 }
 
 export async function revokeUserSessions(actor: AdminActor, userId: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "security.sessions");
   return db.transaction(async (tx) => {
     const revoked = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
     await audit({ actorId: actor.id, actorRole: role, action: "admin.user.sessions_revoked", targetType: "user", targetId: userId, after: { sessionsRevoked: revoked.length } }, tx);
@@ -340,7 +360,7 @@ export async function revokeUserSessions(actor: AdminActor, userId: string) {
 }
 
 export async function setAdminRole(actor: AdminActor, userId: string, adminRole: AdminRole | null) {
-  const role = requireRole(actor, SUPER);
+  const role = requirePermission(actor, "admins.manage");
   if (userId === actor.id) throw new DomainError("You cannot change your own admin role.");
   return db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
@@ -353,7 +373,7 @@ export async function setAdminRole(actor: AdminActor, userId: string, adminRole:
 }
 
 export async function addUserRole(actor: AdminActor, userId: string, which: "student" | "tutor") {
-  const role = requireRole(actor, SUPER);
+  const role = requirePermission(actor, "users.roles");
   return db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!u) throw new DomainError("User not found.");
@@ -365,7 +385,7 @@ export async function addUserRole(actor: AdminActor, userId: string, which: "stu
 }
 
 export async function adjustCredit(actor: AdminActor, userId: string, amountNgn: Ngn, reason: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "credits.adjust");
   const amount = ngn(amountNgn);
   if (toKobo(amount) <= 0n) throw new DomainError("Amount must be greater than zero.");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
@@ -382,7 +402,7 @@ export async function adjustCredit(actor: AdminActor, userId: string, amountNgn:
 }
 
 export async function reverseCreditEntry(actor: AdminActor, entryId: string, reason: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "credits.adjust");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return db.transaction(async (tx) => {
     const entry = await tx.query.creditEntries.findFirst({ where: eq(creditEntries.id, entryId) });
@@ -433,7 +453,7 @@ function decisionText(decision: ReviewDecision) {
 }
 
 export async function reviewIdentity(actor: AdminActor, tutorId: string, decision: ReviewDecision, note: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "verification.review");
   if (decision !== "verified" && note.trim().length < 3) throw new DomainError("Add a note so the tutor knows what to fix.");
   return db.transaction(async (tx) => {
     const [tp] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, tutorId)).for("update");
@@ -459,7 +479,7 @@ function overallQualificationStatus(statuses: string[]): "verified" | "rejected"
 }
 
 export async function reviewQualification(actor: AdminActor, qualificationId: string, decision: ReviewDecision, note: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "verification.review");
   if (decision !== "verified" && note.trim().length < 3) throw new DomainError("Add a note so the tutor knows what to fix.");
   return db.transaction(async (tx) => {
     const [q] = await tx.select().from(tutorQualifications).where(eq(tutorQualifications.id, qualificationId)).for("update");
@@ -478,7 +498,7 @@ export async function reviewQualification(actor: AdminActor, qualificationId: st
 }
 
 export async function forceUnlist(actor: AdminActor, tutorId: string, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "users.moderate");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return db.transaction(async (tx) => {
     const [tp] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, tutorId)).for("update");
@@ -533,19 +553,19 @@ export async function getBookingDetail(id: string) {
 }
 
 export async function resolveBookingDispute(actor: AdminActor, input: { bookingId: string; outcome: "completed" | "no_show_student" | "no_show_tutor" | "refunded"; refundPct: number; note: string }) {
-  requireRole(actor, MOD);
+  requirePermission(actor, "bookings.oversee");
   if (input.note.trim().length < 5) throw new DomainError("Add a resolution note (at least 5 characters).");
   await resolveDispute({ bookingId: input.bookingId, adminId: actor.id, outcome: input.outcome, refundPct: input.refundPct, note: input.note.trim() });
 }
 
 export async function adminCancelBooking(actor: AdminActor, bookingId: string, reason: string) {
-  requireRole(actor, MOD);
+  requirePermission(actor, "bookings.oversee");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return cancelBooking({ bookingId, actorId: actor.id, role: "admin", reason: reason.trim() });
 }
 
 export async function addBookingNote(actor: AdminActor, bookingId: string, note: string) {
-  const role = requireRole(actor, ALL);
+  const role = requirePermission(actor, "bookings.notes");
   if (note.trim().length < 2) throw new DomainError("Write a note first.");
   const b = await db.query.bookings.findFirst({ where: eq(bookings.id, bookingId), columns: { id: true } });
   if (!b) throw new DomainError("Booking not found.");
@@ -592,7 +612,7 @@ export async function getPaymentDetail(id: string) {
 }
 
 export async function reverifyPayment(actor: AdminActor, paymentId: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "finance.payments");
   const p = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
   if (!p) throw new DomainError("Payment not found.");
   const result = await reconcileByReference(p.reference, p.providerTxId);
@@ -620,7 +640,7 @@ export async function reconciliation() {
 
 /** Re-run a webhook event whose processing errored, with the stored payload. */
 export async function retryWebhookEvent(actor: AdminActor, eventId: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "finance.payments");
   const ev = await db.query.webhookEvents.findFirst({ where: eq(webhookEvents.id, eventId) });
   if (!ev) throw new DomainError("Webhook event not found.");
   if (ev.outcome !== "error") throw new DomainError(`Only errored events can be retried (this one is ${ev.outcome ?? "unprocessed"}).`);
@@ -637,18 +657,18 @@ export async function retryWebhookEvent(actor: AdminActor, eventId: string) {
 }
 
 export async function financeApproveRefund(actor: AdminActor, refundId: string, note?: string | null) {
-  requireRole(actor, FIN);
+  requirePermission(actor, "finance.refunds");
   return approveRefund(actor.id, refundId, note ?? null);
 }
 
 export async function financeRejectRefund(actor: AdminActor, refundId: string, note: string) {
-  requireRole(actor, FIN);
+  requirePermission(actor, "finance.refunds");
   if (note.trim().length < 3) throw new DomainError("Add a note explaining the rejection.");
   return rejectRefund(actor.id, refundId, note.trim());
 }
 
 export async function financeExecuteRefund(actor: AdminActor, refundId: string) {
-  requireRole(actor, FIN);
+  requirePermission(actor, "finance.refunds");
   return executeRefund(actor.id, refundId);
 }
 
@@ -680,7 +700,7 @@ export async function listSubscriptions(f: { status?: string; plan?: string; sou
 }
 
 export async function cancelSubscriptionNow(actor: AdminActor, subscriptionId: string, reason: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "subscriptions.manage");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return db.transaction(async (tx) => {
     const [s] = await tx.select().from(subscriptions).where(eq(subscriptions.id, subscriptionId)).for("update");
@@ -693,7 +713,7 @@ export async function cancelSubscriptionNow(actor: AdminActor, subscriptionId: s
 }
 
 export async function grantSubscriptionMonth(actor: AdminActor, tutorId: string, planCode: "premium" | "premium_plus", reason: string) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "premium.grant");
   if (reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return db.transaction(async (tx) => {
     const tp = await tx.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, tutorId) });
@@ -707,7 +727,7 @@ export async function grantSubscriptionMonth(actor: AdminActor, tutorId: string,
 export type PlanPatch = { monthlyFeeNgn: Ngn; commissionPct: Ngn; maxPublishedPackages: number | null; visibilityBoost: Ngn; profileBoostEligible: boolean; analyticsTools: boolean; active: boolean };
 
 export async function updatePlan(actor: AdminActor, code: "free" | "premium" | "premium_plus", patch: PlanPatch) {
-  const role = requireRole(actor, SUPER);
+  const role = requirePermission(actor, "plans.configure");
   if (toKobo(patch.commissionPct) < 0n || toKobo(patch.commissionPct) > 10000n) throw new DomainError("Commission must be between 0 and 100%.");
   if (toKobo(patch.monthlyFeeNgn) < 0n) throw new DomainError("Monthly fee cannot be negative.");
   if (patch.maxPublishedPackages !== null && patch.maxPublishedPackages < 0) throw new DomainError("Package limit cannot be negative.");
@@ -760,7 +780,7 @@ export async function getChallengeDetailForAdmin(id: string) {
 }
 
 export async function archiveChallenge(actor: AdminActor, id: string, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "content.moderate");
   return db.transaction(async (tx) => {
     const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
     if (!c) throw new DomainError("Challenge not found.");
@@ -833,7 +853,7 @@ export async function listReferrals(f: { flagged?: string; q?: string; page?: nu
 }
 
 export async function setReferralFlag(actor: AdminActor, referralId: string, flagged: boolean, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "content.moderate");
   if (flagged && reason.trim().length < 5) throw new DomainError("Give a reason (at least 5 characters).");
   return db.transaction(async (tx) => {
     const [r] = await tx.select().from(referrals).where(eq(referrals.id, referralId)).for("update");
@@ -894,7 +914,7 @@ export async function listTutorRewards(f: { status?: string; page?: number }) {
 }
 
 export async function setCycleBudget(actor: AdminActor, cycleId: string, budgetNgn: Ngn) {
-  const role = requireRole(actor, FIN);
+  const role = requirePermission(actor, "finance.rewards");
   const budget = ngn(budgetNgn);
   if (toKobo(budget) < 0n) throw new DomainError("Budget cannot be negative.");
   return db.transaction(async (tx) => {
@@ -968,7 +988,7 @@ export async function getReportDetail(id: string) {
 }
 
 export async function setReportStatus(actor: AdminActor, reportId: string, status: "investigating" | "resolved" | "dismissed", note: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "content.moderate");
   if (status !== "investigating" && note.trim().length < 3) throw new DomainError("Add a resolution note.");
   return db.transaction(async (tx) => {
     const [r] = await tx.select().from(reports).where(eq(reports.id, reportId)).for("update");
@@ -982,7 +1002,7 @@ export async function setReportStatus(actor: AdminActor, reportId: string, statu
 }
 
 export async function hideReview(actor: AdminActor, reviewId: string, reason: string) {
-  const role = requireRole(actor, MOD);
+  const role = requirePermission(actor, "content.moderate");
   return db.transaction(async (tx) => {
     const [rv] = await tx.select().from(reviews).where(eq(reviews.id, reviewId)).for("update");
     if (!rv) throw new DomainError("Review not found.");
@@ -1055,6 +1075,14 @@ export const settingDescriptions: Record<SettingKey, string> = {
   "payouts.min_amount_ngn": "Smallest payout a tutor can request, in naira.",
   "payouts.require_admin_approval": "When on, payouts must be approved by finance before any transfer is attempted.",
   "safety.minimum_age": "Minimum age for an account holder.",
+  "security.admin_mfa_required": "When on, every admin must use two-step sign-in (an authenticator app code) to open the admin area.",
+  "security.step_up_minutes": "How long (minutes) a two-step confirmation covers sensitive admin actions before the code is asked for again.",
+  "emergency.payments_disabled": "Emergency: stop new checkouts. Payments already made are still verified and applied.",
+  "emergency.premium_frozen": "Emergency: block new premium activations (paid, granted or activation code).",
+  "emergency.registrations_closed": "Emergency: stop new account registrations.",
+  "emergency.maintenance_mode": "Emergency: show a maintenance notice and block changes for everyone except admins.",
+  "emergency.maintenance_message": "Message shown during maintenance mode.",
+  "emergency.disabled_features": "Emergency: comma-separated features to switch off (bookings, challenges, messaging, referrals, uploads).",
 };
 
 export async function listSettingsWithValues() {
@@ -1084,7 +1112,7 @@ export function coerceSettingValue(key: SettingKey, raw: string | undefined): un
 }
 
 export async function updateSetting(actor: AdminActor, key: string, raw: string | undefined) {
-  const role = requireRole(actor, SUPER);
+  const role = requirePermission(actor, "settings.manage");
   if (!(key in settingDefaults)) throw new DomainError("Unknown setting.");
   const k = key as SettingKey;
   const value = coerceSettingValue(k, raw);

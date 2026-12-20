@@ -11,15 +11,22 @@ import {
   suspendUserAction,
   unsuspendUserAction,
 } from "@/server/admin-actions";
+import { ADMIN_ROLE_LABELS, ADMIN_ROLES } from "@/lib/permissions";
+import { addAdminNoteAction, extendSubscriptionAction, flagUserAction, scheduleEndAction } from "@/server/admin-console-actions";
 import { AdminForm, FieldError } from "../../_components/forms";
 
-type Props = { userId: string; status: string; adminRole: string | null; isStudent: boolean; isTutor: boolean; viewerRole: "super" | "moderator" | "finance"; isSelf: boolean };
+type Props = { userId: string; status: string; adminRole: string | null; isStudent: boolean; isTutor: boolean; isSelf: boolean; viewerIsSuper: boolean; can: { moderate: boolean; roles: boolean; admins: boolean; sessions: boolean } };
 
-export function ModerationActions({ userId, status, adminRole, viewerRole, isSelf }: Props) {
-  const canMod = viewerRole === "super" || viewerRole === "moderator";
-  if (!canMod) return <p className="text-sm text-ink-500">Suspension, removal and session controls are available to moderators and super admins.</p>;
+export function ModerationActions({ userId, status, adminRole, isSelf, viewerIsSuper, can }: Props) {
   if (status === "deleted") return <p className="text-sm text-ink-500">This account has been removed. Its bookings, payments and audit history are kept.</p>;
-  const protectedAdmin = !!adminRole && viewerRole !== "super";
+  if (!can.moderate) {
+    return can.sessions ? (
+      <AdminForm action={revokeSessionsAction} hidden={{ userId }} submitLabel="Sign out of all devices" variant="outline" confirm="I understand all active sessions for this user will be deleted." />
+    ) : (
+      <p className="text-sm text-ink-500">Suspension, removal and session controls need the moderation permission.</p>
+    );
+  }
+  const protectedAdmin = !!adminRole && !viewerIsSuper;
   return (
     <div className="space-y-6">
       {status === "suspended" ? (
@@ -61,26 +68,28 @@ export function ModerationActions({ userId, status, adminRole, viewerRole, isSel
   );
 }
 
-export function RoleActions({ userId, adminRole, isStudent, isTutor, viewerRole, isSelf }: Props) {
-  if (viewerRole !== "super") return <p className="text-sm text-ink-500">Only super admins can change roles.</p>;
+export function RoleActions({ userId, adminRole, isStudent, isTutor, isSelf, can }: Props) {
+  if (!can.admins && !can.roles) return <p className="text-sm text-ink-500">Only the Super Admin can change admin roles.</p>;
   return (
     <div className="space-y-6">
-      {isSelf ? (
+      {!can.admins ? null : isSelf ? (
         <p className="text-sm text-ink-500">You cannot change your own admin role. Ask another super admin.</p>
       ) : (
-        <AdminForm action={setAdminRoleAction} hidden={{ userId }} submitLabel="Update admin role" confirm="I understand this changes what this person can do across the platform.">
-          <Field label="Admin role" name="adminRole" help="Super: everything. Moderator: users, verification, challenges, reports, bookings. Finance: payments, refunds, payouts, rewards, subscriptions, credits.">
+        <AdminForm action={setAdminRoleAction} hidden={{ userId }} submitLabel="Update admin role" stepUp confirm="I understand this changes what this person can do across the platform.">
+          <Field label="Admin role" name="adminRole" help="Each role has its own permissions (see Admins & permissions). The Super Admin always has every permission.">
             <Select id="adminRole" name="adminRole" defaultValue={adminRole ?? "none"}>
               <option value="none">No admin access</option>
-              <option value="moderator">Moderator</option>
-              <option value="finance">Finance</option>
-              <option value="super">Super admin</option>
+              {ADMIN_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ADMIN_ROLE_LABELS[r]}
+                </option>
+              ))}
             </Select>
             <FieldError name="adminRole" />
           </Field>
         </AdminForm>
       )}
-      {(!isStudent || !isTutor) && (
+      {can.roles && (!isStudent || !isTutor) && (
         <AdminForm action={addUserRoleAction} hidden={{ userId }} submitLabel="Add role" variant="outline">
           <Field label="Add platform role" name="role">
             <Select id="role" name="role" defaultValue={!isStudent ? "student" : "tutor"}>
@@ -94,8 +103,8 @@ export function RoleActions({ userId, adminRole, isStudent, isTutor, viewerRole,
   );
 }
 
-export function CreditActions({ userId, viewerRole }: { userId: string; viewerRole: string }) {
-  if (viewerRole !== "super" && viewerRole !== "finance") return <p className="text-sm text-ink-500">Credit adjustments are a finance action.</p>;
+export function CreditActions({ userId, canAdjust }: { userId: string; canAdjust: boolean }) {
+  if (!canAdjust) return <p className="text-sm text-ink-500">Credit adjustments are a finance action.</p>;
   return (
     <AdminForm action={adjustCreditAction} hidden={{ userId }} submitLabel="Issue credit" confirm="I understand this adds redeemable credit to the user's balance and is recorded in the audit log.">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -122,6 +131,64 @@ export function ReverseCreditButton({ entryId }: { entryId: string }) {
             <Input id={`reason-${entryId}`} name="reason" maxLength={2000} required />
             <FieldError name="reason" />
           </Field>
+        </AdminForm>
+      </div>
+    </details>
+  );
+}
+
+export function NoteForm({ userId }: { userId: string }) {
+  return (
+    <AdminForm action={addAdminNoteAction} hidden={{ userId }} submitLabel="Add note" variant="outline">
+      <Field label="Internal note" name="body" help="Visible to admins only. Notes cannot be edited or deleted.">
+        <Textarea id="note-body" name="body" maxLength={4000} rows={3} required />
+        <FieldError name="body" />
+      </Field>
+    </AdminForm>
+  );
+}
+
+export function FlagForm({ userId, flagged }: { userId: string; flagged: boolean }) {
+  return flagged ? (
+    <AdminForm action={flagUserAction} hidden={{ userId, mode: "unflag" }} submitLabel="Clear flag" variant="outline" />
+  ) : (
+    <AdminForm action={flagUserAction} hidden={{ userId, mode: "flag" }} submitLabel="Flag as suspicious" variant="danger">
+      <Field label="Why?" name="reason" required>
+        <Input id="flag-reason" name="reason" maxLength={2000} required placeholder="e.g. several accounts from one phone" />
+        <FieldError name="reason" />
+      </Field>
+    </AdminForm>
+  );
+}
+
+export function SubscriptionRowActions({ subscriptionId, lifetime }: { subscriptionId: string; lifetime: boolean }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs font-semibold text-brand-600 hover:underline">Manage</summary>
+      <div className="mt-2 w-72 max-w-full space-y-4">
+        {!lifetime && (
+          <AdminForm action={extendSubscriptionAction} hidden={{ subscriptionId }} submitLabel="Extend" variant="outline">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Days" name="days">
+                <Input id={`days-${subscriptionId}`} name="days" inputMode="numeric" defaultValue="30" />
+              </Field>
+              <Field label="Reason" name="reason">
+                <Input id={`ext-reason-${subscriptionId}`} name="reason" maxLength={2000} />
+              </Field>
+            </div>
+            <FieldError name="reason" />
+          </AdminForm>
+        )}
+        <AdminForm action={scheduleEndAction} hidden={{ subscriptionId }} submitLabel="Schedule end" variant="outline">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="End on" name="endsOn">
+              <Input id={`end-${subscriptionId}`} name="endsOn" type="date" />
+            </Field>
+            <Field label="Reason" name="reason">
+              <Input id={`end-reason-${subscriptionId}`} name="reason" maxLength={2000} />
+            </Field>
+          </div>
+          <FieldError name="endsOn" />
         </AdminForm>
       </div>
     </details>

@@ -19,6 +19,7 @@ import {
   type SafeQuestion,
 } from "@/server/challenges";
 import { ensureOpenCycle, liveStandings, userStanding } from "@/server/leaderboards";
+import { assertFeature } from "@/lib/features";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -138,6 +139,7 @@ export type StartPayload = { attempt: Pick<Attempt, "id" | "challengeId" | "atte
 export async function startAttemptAction(challengeId: string): Promise<ActionResult<StartPayload>> {
   try {
     const user = await assertPlayer();
+    await assertFeature("challenges", { isAdmin: !!user.adminRole });
     const id = uuidSchema.parse(challengeId);
     const { attempt, questions, resumed } = await startAttempt(user.id, id);
     return succeed({

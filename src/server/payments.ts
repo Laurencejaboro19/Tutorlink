@@ -12,6 +12,7 @@ import { fetchTransfer, initializePayment, verifyByReference, verifyTransaction,
 import { postLedger } from "./ledger";
 import { markPayoutCompleted, markPayoutFailed } from "./payouts";
 import { onSubscriptionPaid, onSubscriptionPaymentFailed } from "./subscriptions";
+import { assertFeature } from "@/lib/features";
 
 /**
  * Payment lifecycle (all state changes happen here, on the server):
@@ -60,6 +61,7 @@ export async function checkoutUrlFor(paymentId: string): Promise<string> {
   const payment = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
   if (!payment) throw new DomainError("Payment not found.");
   if (payment.status !== "initiated") throw new DomainError(`This payment is already ${payment.status}.`);
+  await assertFeature("payments");
   if (payment.checkoutUrl) return payment.checkoutUrl;
   const user = await db.query.users.findFirst({ where: eq(users.id, payment.userId) });
   if (!user) throw new DomainError("User not found.");

@@ -9,6 +9,10 @@ import "./env";
 import { afterAll, beforeAll } from "vitest";
 
 const NON_REFERENCE_TABLES = [
+  "admin_notes",
+  "admin_permission_overrides",
+  "premium_code_redemptions",
+  "premium_codes",
   "audit_logs",
   "notifications",
   "documents",
@@ -76,7 +80,7 @@ type CreateUserOpts = {
   roles?: ("student" | "tutor")[];
   isStudent?: boolean;
   isTutor?: boolean;
-  adminRole?: "super" | "moderator" | "finance" | null;
+  adminRole?: "super" | "moderator" | "finance" | "admin" | "support" | "security" | "verification" | "content" | "analyst" | null;
   name?: string;
   email?: string;
   location?: Location | null;

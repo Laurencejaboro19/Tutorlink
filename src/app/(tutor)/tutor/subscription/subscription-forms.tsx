@@ -1,8 +1,8 @@
 "use client";
 
 import { ActionForm, FieldError } from "@/components/action-form";
-import { Button, Checkbox } from "@/components/ui";
-import { cancelSubscriptionAction, startSubscriptionAction } from "@/server/subscription-actions";
+import { Button, Checkbox, Field, Input } from "@/components/ui";
+import { cancelSubscriptionAction, redeemCodeAction, startSubscriptionAction } from "@/server/subscription-actions";
 
 export function StartPlanForm({ plan, label, disabled, reason, variant = "primary" }: { plan: "premium" | "premium_plus"; label: string; disabled?: boolean; reason?: string; variant?: "primary" | "outline" | "secondary" }) {
   if (disabled) {
@@ -36,6 +36,17 @@ export function CancelPlanForm({ subscriptionId, endsAtLabel }: { subscriptionId
       <input type="hidden" name="subscriptionId" value={subscriptionId} />
       <Checkbox name="confirm" label={`I understand my plan benefits continue until ${endsAtLabel}, after which I return to the Free plan. My packages and history are not removed.`} />
       <FieldError name="confirm" />
+    </ActionForm>
+  );
+}
+
+export function RedeemCodeForm() {
+  return (
+    <ActionForm action={redeemCodeAction} submitLabel="Redeem code" submitVariant="outline" resetOnSuccess>
+      <Field label="Activation code" name="code" help="Looks like TLNG-ABCD-EFGH-JKLM. Your current paid time is kept; the code's time starts after it.">
+        <Input id="redeem-code" name="code" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="TLNG-XXXX-XXXX-XXXX" />
+        <FieldError name="code" />
+      </Field>
     </ActionForm>
   );
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, buttonClass, EmptyState, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { listUsers } from "@/server/admin";
+import { ADMIN_ROLE_LABELS } from "@/lib/permissions";
 import { ROLE_TONE } from "../_components/labels";
 import { AdminPagination, FilterBar, FilterField, FilterInput, FilterSelect, pageNum, ResultCount, StatusBadge, str, TableWrap, When } from "../_components/table";
 
@@ -9,19 +10,25 @@ export const metadata = { title: "Users · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage({ searchParams }: PageProps<"/admin/users">) {
-  await requireAdmin();
+  await requireAdmin("users.view");
   const sp = await searchParams;
-  const f = { q: str(sp, "q"), role: str(sp, "role"), status: str(sp, "status") };
+  const f = { q: str(sp, "q"), role: str(sp, "role"), status: str(sp, "status"), plan: str(sp, "plan"), flagged: str(sp, "flagged") };
   const data = await listUsers({ ...f, page: pageNum(sp) });
   return (
     <>
       <PageHeader title="Users" description="Search accounts, inspect activity, and suspend or remove users. Open a user for every action." />
       <FilterBar action="/admin/users">
-        <FilterField label="Email or name" name="q">
+        <FilterField label="Name, email, phone or user ID" name="q">
           <FilterInput name="q" value={f.q} placeholder="ada@example.com" />
         </FilterField>
-        <FilterField label="Role" name="role">
-          <FilterSelect name="role" value={f.role} options={[{ value: "student", label: "Students" }, { value: "tutor", label: "Tutors" }, { value: "admin", label: "Admins" }]} />
+        <FilterField label="Account type" name="role">
+          <FilterSelect name="role" value={f.role} options={[{ value: "student", label: "Students" }, { value: "tutor", label: "Tutors" }, { value: "guardian", label: "Guardians" }, { value: "admin", label: "Admins" }]} />
+        </FilterField>
+        <FilterField label="Subscription" name="plan">
+          <FilterSelect name="plan" value={f.plan} options={[{ value: "premium", label: "Premium / Premium+" }, { value: "free", label: "Free" }]} />
+        </FilterField>
+        <FilterField label="Flagged" name="flagged">
+          <FilterSelect name="flagged" value={f.flagged} options={[{ value: "1", label: "Flagged only" }]} />
         </FilterField>
         <FilterField label="Status" name="status">
           <FilterSelect name="status" value={f.status} options={[{ value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }, { value: "deleted", label: "Removed" }]} />
@@ -58,7 +65,9 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
                   <div className="flex flex-wrap gap-1">
                     {u.isStudent && <Badge tone="brand">Student</Badge>}
                     {u.isTutor && <Badge tone="teal">Tutor</Badge>}
-                    {u.adminRole && <Badge tone={ROLE_TONE[u.adminRole]}>Admin · {u.adminRole}</Badge>}
+                    {u.isGuardian && <Badge tone="info">Guardian</Badge>}
+                    {u.adminRole && <Badge tone={ROLE_TONE[u.adminRole] ?? "warning"}>{ADMIN_ROLE_LABELS[u.adminRole]}</Badge>}
+                    {u.flaggedAt && <Badge tone="danger">Flagged</Badge>}
                   </div>
                 </td>
                 <td>

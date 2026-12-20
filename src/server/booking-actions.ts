@@ -9,6 +9,7 @@ import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
 import { cancelBooking, createBooking, markCompleted, recordTutorResponse, reportNoShow, submitReview } from "@/server/bookings";
 import { setMeetingLink } from "@/server/booking-queries";
+import { assertFeature } from "@/lib/features";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -36,6 +37,8 @@ const createSchema = z.object({
 export async function createBookingAction(_prev: R, formData: FormData): Promise<R> {
   try {
     const user = await assertRole("student");
+    await assertFeature("bookings", { isAdmin: !!user.adminRole });
+    await assertFeature("payments", { isAdmin: !!user.adminRole });
     const parsed = parseForm(createSchema, formData);
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     const d = parsed.data;

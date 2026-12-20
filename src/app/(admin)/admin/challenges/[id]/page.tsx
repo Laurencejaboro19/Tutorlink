@@ -16,7 +16,7 @@ export default async function AdminChallengeDetailPage({ params }: PageProps<"/a
   const d = await getChallengeDetailForAdmin(id);
   if (!d) notFound();
   const c = d.challenge;
-  const canMod = viewer.adminRole === "super" || viewer.adminRole === "moderator";
+  const canMod = viewer.permissions.has("content.moderate");
   return (
     <>
       <PageHeader eyebrow={<Link href="/admin/challenges" className="hover:underline">← Challenge review</Link>} title={c.title} description={c.description ?? undefined} action={<StatusBadge status={c.status} />} />

@@ -6,6 +6,8 @@ import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
 import { flutterwaveConfigured } from "@/server/flutterwave";
 import { cancelAtPeriodEnd, startPaidSubscription } from "@/server/subscriptions";
+import { rateLimit } from "@/lib/rate-limit";
+import { redeemPremiumCode } from "@/server/admin-console";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -35,6 +37,22 @@ export async function cancelSubscriptionAction(_prev: R, formData: FormData): Pr
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     await cancelAtPeriodEnd(user.id, parsed.data.subscriptionId);
     return succeed(undefined, "Your plan will not renew. Benefits stay active until the end of the current period.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+const redeemSchema = z.object({ code: z.string().trim().min(10, "Enter the full code").max(40) });
+
+/** Tutor redeems a premium activation code issued by TutorLink-NG admins. */
+export async function redeemCodeAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertRole("tutor");
+    if (!(await rateLimit(`redeem:${user.id}`, 10, 3600))) return fail("Too many attempts. Try again in an hour.");
+    const parsed = parseForm(redeemSchema, formData);
+    if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
+    const sub = await redeemPremiumCode(user.id, parsed.data.code);
+    return succeed(undefined, `Code accepted: ${sub.planCode === "premium_plus" ? "Premium+" : "Premium"} ${sub.lifetime ? "for life" : `until ${sub.endsAt.toDateString()}`}.`);
   } catch (e) {
     return toActionError(e);
   }

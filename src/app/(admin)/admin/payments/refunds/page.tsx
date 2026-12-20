@@ -17,7 +17,7 @@ export default async function AdminRefundsPage({ searchParams }: PageProps<"/adm
   const status = str(sp, "status");
   const valid = status && (refundStatusEnum.enumValues as readonly string[]).includes(status) ? (status as RefundStatus) : undefined;
   const data = await listRefunds({ status: valid, page: pageNum(sp) });
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canFinance = viewer.permissions.has("finance.refunds");
   return (
     <>
       <PageHeader title="Refunds" description="Requested → approved → executed with the provider. Provider errors are shown on the row." />

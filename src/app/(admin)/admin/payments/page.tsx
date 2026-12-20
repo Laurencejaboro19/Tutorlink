@@ -17,7 +17,7 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps<"/ad
   const sp = await searchParams;
   const f = { status: str(sp, "status"), purpose: str(sp, "purpose"), from: str(sp, "from"), to: str(sp, "to"), q: str(sp, "q") };
   const [data, rec] = await Promise.all([listPayments({ ...f, page: pageNum(sp) }), reconciliation()]);
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canFinance = viewer.permissions.has("finance.payments");
   const feeTotal = rec.ledger.processing_fee ?? "0.00";
   return (
     <>

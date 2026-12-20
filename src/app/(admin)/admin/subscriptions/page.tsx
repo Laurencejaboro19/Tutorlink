@@ -1,3 +1,4 @@
+import { StepUpBanner } from "../_components/step-up";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
@@ -18,11 +19,12 @@ export default async function AdminSubscriptionsPage({ searchParams }: PageProps
   const sp = await searchParams;
   const f = { status: str(sp, "status"), plan: str(sp, "plan"), source: str(sp, "source"), q: str(sp, "q") };
   const [data, plans] = await Promise.all([listSubscriptions({ ...f, page: pageNum(sp) }), db.select().from(subscriptionPlans).orderBy(asc(subscriptionPlans.sortOrder))]);
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
-  const isSuper = viewer.adminRole === "super";
+  const canFinance = viewer.permissions.has("subscriptions.manage");
+  const isSuper = viewer.permissions.has("plans.configure");
   return (
     <>
       <PageHeader title="Subscriptions" description="Tutor plans: paid, promotional and admin grants." />
+      {isSuper && <StepUpBanner returnTo="/admin/subscriptions" />}
       <FilterBar action="/admin/subscriptions">
         <FilterField label="Tutor email" name="q">
           <FilterInput name="q" value={f.q} />

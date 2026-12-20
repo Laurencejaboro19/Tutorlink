@@ -5,12 +5,14 @@ import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { APP_NAME } from "@/lib/brand";
+import { maintenanceState } from "@/lib/features";
+import { effectivePermissions, type Permission } from "@/lib/permissions";
 import { logoutAction } from "@/server/auth-actions";
 import { MobileNav, NavLink } from "./nav-client";
 import { ThemeSelector, ThemeSync, type ThemePref } from "./theme";
 import { Avatar, Logo, buttonClass } from "./ui";
 
-export type NavItem = { href: string; label: string; icon?: ReactNode; exact?: boolean };
+export type NavItem = { href: string; label: string; icon?: ReactNode; exact?: boolean; perm?: Permission | Permission[] };
 
 export const studentNav: NavItem[] = [
   { href: "/dashboard", label: "Overview", exact: true },
@@ -37,18 +39,28 @@ export const tutorNav: NavItem[] = [
 
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "Overview", exact: true },
-  { href: "/admin/users", label: "Users" },
-  { href: "/admin/tutors", label: "Tutor verification" },
-  { href: "/admin/bookings", label: "Bookings" },
-  { href: "/admin/payments", label: "Payments & refunds" },
-  { href: "/admin/subscriptions", label: "Subscriptions" },
-  { href: "/admin/challenges", label: "Challenge review" },
-  { href: "/admin/referrals", label: "Referrals & credits" },
-  { href: "/admin/rewards", label: "Rewards" },
-  { href: "/admin/reports", label: "Reports" },
-  { href: "/admin/settings", label: "Platform settings" },
-  { href: "/admin/audit", label: "Audit log" },
+  { href: "/admin/command", label: "Command centre", perm: "admins.manage" },
+  { href: "/admin/users", label: "Users", perm: "users.view" },
+  { href: "/admin/tutors", label: "Tutor verification", perm: "verification.review" },
+  { href: "/admin/bookings", label: "Bookings", perm: ["bookings.oversee", "bookings.notes"] },
+  { href: "/admin/payments", label: "Payments & refunds", perm: ["finance.payments", "finance.refunds", "finance.payouts"] },
+  { href: "/admin/subscriptions", label: "Subscriptions", perm: ["subscriptions.manage", "plans.configure"] },
+  { href: "/admin/premium", label: "Premium access", perm: "premium.grant" },
+  { href: "/admin/challenges", label: "Challenge review", perm: "content.moderate" },
+  { href: "/admin/referrals", label: "Referrals & credits", perm: ["content.moderate", "credits.adjust"] },
+  { href: "/admin/rewards", label: "Rewards", perm: "finance.rewards" },
+  { href: "/admin/reports", label: "Reports", perm: "content.moderate" },
+  { href: "/admin/admins", label: "Admins & permissions", perm: "admins.manage" },
+  { href: "/admin/security", label: "Security", perm: ["security.monitor", "admins.manage"] },
+  { href: "/admin/emergency", label: "Emergency controls", perm: "emergency.control" },
+  { href: "/admin/settings", label: "Platform settings", perm: "settings.manage" },
+  { href: "/admin/audit", label: "Audit log", perm: "audit.view" },
 ];
+
+/** Admin nav entries this set of permissions can open. */
+export function adminNavFor(perms: Set<Permission>): NavItem[] {
+  return adminNav.filter((i) => !i.perm || (Array.isArray(i.perm) ? i.perm : [i.perm]).some((p) => perms.has(p)));
+}
 
 async function unreadCount(userId: string) {
   const [{ n }] = await db
@@ -59,7 +71,7 @@ async function unreadCount(userId: string) {
 }
 
 export async function AppHeader({ user }: { user: CurrentUser | null }) {
-  const unread = user ? await unreadCount(user.id) : 0;
+  const [unread, maint] = await Promise.all([user ? unreadCount(user.id) : Promise.resolve(0), maintenanceState()]);
   const workspaces = user
     ? [
         ...(user.isStudent ? [{ href: "/dashboard", label: "Student" }] : []),
@@ -70,6 +82,11 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
   return (
     <>
     {user && <ThemeSync serverPref={user.themePref as ThemePref} />}
+    {maint.on && (
+      <div role="status" className="bg-warning-100 px-4 py-2 text-center text-sm font-medium text-warning-600">
+        {maint.message || `${APP_NAME} is undergoing maintenance. Browsing works; bookings, payments and sign-ups are paused for a short while.`}
+      </div>
+    )}
     <header className="sticky top-0 z-40 border-b border-ink-100 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link href={user ? (user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : "/") : "/"} className="shrink-0" aria-label={`${APP_NAME} home`}>
@@ -128,7 +145,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
                 ? [
                     ...(user.isStudent ? studentNav.map((i) => ({ ...i, label: `Student · ${i.label}` })) : []),
                     ...(user.isTutor ? tutorNav.map((i) => ({ ...i, label: `Tutor · ${i.label}` })) : []),
-                    ...(user.adminRole ? adminNav.map((i) => ({ ...i, label: `Admin · ${i.label}` })) : []),
+                    ...(user.adminRole ? adminNavFor(effectivePermissions(user.adminRole)).map((i) => ({ ...i, label: `Admin · ${i.label}` })) : []),
                     { href: "/account", label: "Account settings" },
                   ]
                 : [

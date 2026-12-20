@@ -9,6 +9,7 @@ import { addDays } from "@/lib/time";
 import { createPaymentIntent } from "./payments";
 import { getActiveSubscription, getPlan, type PlanCode } from "./plans";
 import { onTutorPaidUpgrade } from "./referrals";
+import { assertFeature } from "@/lib/features";
 
 /**
  * Subscriptions are 30-day entitlements. Paid benefits start only after the payment
@@ -19,6 +20,8 @@ import { onTutorPaidUpgrade } from "./referrals";
  */
 
 export async function startPaidSubscription(tutorId: string, planCode: Exclude<PlanCode, "free">) {
+  await assertFeature("premium");
+  await assertFeature("payments");
   const plan = await getPlan(planCode);
   const profile = await db.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, tutorId) });
   if (!profile) throw new DomainError("Tutor profile not found.");

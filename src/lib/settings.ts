@@ -70,6 +70,18 @@ export const settingDefaults = {
 
   // Safety
   "safety.minimum_age": 18, // accounts are for adults; guardians book for minors (see README)
+
+  // Security
+  "security.admin_mfa_required": true, // admins must use two-step sign-in (TOTP) to open the admin area
+  "security.step_up_minutes": 15, // how long a two-step confirmation covers sensitive admin actions
+
+  // Emergency controls (Super Admin → Emergency). All off by default; every change is audited.
+  "emergency.payments_disabled": false, // no new checkouts; verifications of payments already made still apply
+  "emergency.premium_frozen": false, // no new premium activations (paid, granted or code)
+  "emergency.registrations_closed": false,
+  "emergency.maintenance_mode": false, // non-admins see a maintenance notice and cannot make changes
+  "emergency.maintenance_message": "",
+  "emergency.disabled_features": "", // comma-separated: bookings, challenges, messaging, referrals, uploads
 } as const;
 
 export type SettingKey = keyof typeof settingDefaults;

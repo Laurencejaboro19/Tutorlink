@@ -17,7 +17,7 @@ export default async function AdminRewardsPage({ searchParams }: PageProps<"/adm
   const sp = await searchParams;
   const f = { status: str(sp, "status"), cycle: str(sp, "cycle"), tstatus: str(sp, "tstatus") };
   const [students, tutors, cycles] = await Promise.all([listStudentRewards({ status: f.status, cycle: f.cycle, page: pageNum(sp) }), listTutorRewards({ status: f.tstatus, page: 1 }), listCycles()]);
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canFinance = viewer.permissions.has("finance.rewards");
   return (
     <>
       <PageHeader title="Rewards" description="Leaderboard cycles, student rewards (cash or credit) and tutor engagement rewards. Finance approves every payout." />

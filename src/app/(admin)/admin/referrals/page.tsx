@@ -15,8 +15,8 @@ export default async function AdminReferralsPage({ searchParams }: PageProps<"/a
   const sp = await searchParams;
   const f = { flagged: str(sp, "flagged"), q: str(sp, "q") };
   const data = await listReferrals({ ...f, page: pageNum(sp) });
-  const canMod = viewer.adminRole === "super" || viewer.adminRole === "moderator";
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canMod = viewer.permissions.has("content.moderate");
+  const canFinance = viewer.permissions.has("credits.adjust");
   return (
     <>
       <PageHeader title="Referrals & credits" description="Milestone payouts and abuse signals. Flagged referrals stop earning." />

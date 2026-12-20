@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card, CardHeader, PageHeader, Stat } from "@/components/ui";
+import { Alert, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { bookingsPerDay, overviewStats, recentAudit } from "@/server/admin";
@@ -55,8 +55,10 @@ function BookingsChart({ data }: { data: { day: string; n: number }[] }) {
   );
 }
 
-export default async function AdminOverviewPage() {
-  await requireAdmin();
+export default async function AdminOverviewPage({ searchParams }: PageProps<"/admin">) {
+  const viewer = await requireAdmin();
+  const sp = await searchParams;
+  const showMoney = viewer.permissions.has("analytics.view") || viewer.permissions.has("finance.payments");
   const [s, perDay, trail, email] = await Promise.all([overviewStats(), bookingsPerDay(14), recentAudit(10), emailDeliveryStats(7)]);
   const queue: { label: string; n: number; href: string }[] = [
     { label: "Identity reviews", n: s.tutors.identityPending, href: "/admin/tutors" },
@@ -70,11 +72,16 @@ export default async function AdminOverviewPage() {
   return (
     <>
       <PageHeader title="Overview" description="Platform health at a glance. Numbers are live." />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {sp.denied && (
+        <Alert tone="warning" className="mb-6">
+          You don&apos;t have permission for that page. Ask the Super Admin if you need it.
+        </Alert>
+      )}
+      <div className="tl-stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Users" value={s.users.total.toLocaleString()} hint={`${s.users.students} students · ${s.users.tutors} tutors · ${s.users.admins} admins${s.users.suspended ? ` · ${s.users.suspended} suspended` : ""}`} />
         <Stat label="Listed tutors" value={s.tutors.listed.toLocaleString()} hint="Visible in search" tone="teal" />
         <Stat label="Bookings (30 days)" value={s.bookings30.toLocaleString()} hint={s.bookingsByStatus.map((b) => `${b.n} ${humanize(b.status).toLowerCase()}`).join(" · ") || "No bookings yet"} tone="brand" />
-        <Stat label="Platform commission" value={formatNgn(s.ledger.platform_commission ?? "0")} hint={`Refunds ${formatNgn(s.ledger.refund ?? "0")}`} />
+        {showMoney && <Stat label="Platform commission" value={formatNgn(s.ledger.platform_commission ?? "0")} hint={`Refunds ${formatNgn(s.ledger.refund ?? "0")}`} />}
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
@@ -100,7 +107,7 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card>
+        {showMoney && <Card>
           <CardHeader title="Ledger summary" description="Sum of all ledger entries by kind (NGN)" />
           <div className="overflow-x-auto">
             <table className="tl-table">
@@ -126,7 +133,7 @@ export default async function AdminOverviewPage() {
               </tbody>
             </table>
           </div>
-        </Card>
+        </Card>}
         <Card>
           <CardHeader title="Bookings by status" description="Created in the last 30 days" />
           {s.bookingsByStatus.length === 0 ? (

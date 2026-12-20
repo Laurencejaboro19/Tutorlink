@@ -62,7 +62,7 @@ export function toneFor(status: string | null | undefined): Tone {
   return (status && TONES[status]) || "neutral";
 }
 
-export const ROLE_TONE: Record<string, Tone> = { super: "danger", moderator: "brand", finance: "teal" };
+export const ROLE_TONE: Record<string, Tone> = { super: "danger", admin: "warning", moderator: "brand", finance: "teal", support: "info", security: "danger", verification: "success", content: "brand", analyst: "neutral" };
 
 export function shortId(id: string | null | undefined) {
   return id ? id.slice(0, 8) : "—";

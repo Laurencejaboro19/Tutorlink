@@ -18,7 +18,7 @@ export default async function AdminPayoutsPage({ searchParams }: PageProps<"/adm
   const status = str(sp, "status");
   const valid = status && (payoutStatusEnum.enumValues as readonly string[]).includes(status) ? (status as PayoutStatus) : undefined;
   const data = await listPayouts({ status: valid, page: pageNum(sp) });
-  const canFinance = viewer.adminRole === "super" || viewer.adminRole === "finance";
+  const canFinance = viewer.permissions.has("finance.payouts");
   const enabled = payoutsEnabled();
   return (
     <>

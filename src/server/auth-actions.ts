@@ -16,6 +16,7 @@ import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema, safeRedirectPath } from "@/lib/validation";
 import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
 import { onReferredUserVerified } from "@/server/referrals";
+import { assertFeature } from "@/lib/features";
 
 type R = ActionResult<{ redirectTo?: string; debugLink?: string }> | null;
 
@@ -41,6 +42,7 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
   if (!(await rateLimit(`register:${ip ?? "unknown"}`, 10, 3600))) return fail("Too many sign-ups from this network. Try again later.");
 
   try {
+    await assertFeature("registrations");
     const existing = await db.query.users.findFirst({ where: sql`lower(${users.email}) = ${email}` });
     if (existing) return fail("An account with this email already exists. Try signing in.", { email: ["Already registered"] });
 

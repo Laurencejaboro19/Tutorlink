@@ -17,7 +17,7 @@ export default async function AdminTutorDetailPage({ params }: PageProps<"/admin
   const { id } = await params;
   const d = await getTutorDetail(id);
   if (!d) notFound();
-  const canReview = viewer.adminRole === "super" || viewer.adminRole === "moderator";
+  const canReview = viewer.permissions.has("verification.review");
   const { profile: p, user: u } = d;
   // Only moderators and super admins may see the evidence itself (and the route re-checks).
   const docById = new Map((canReview ? await listDocuments(u.id) : []).map((doc) => [doc.id, doc] as const));
