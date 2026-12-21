@@ -59,6 +59,8 @@ export const adminNav: NavItem[] = [
   { href: "/admin/rewards", label: "Rewards", perm: "finance.rewards" },
   { href: "/admin/reports", label: "Reports", perm: "content.moderate" },
   { href: "/admin/admins", label: "Admins & permissions", perm: "admins.manage" },
+  { href: "/admin/analytics", label: "Analytics", perm: "analytics.view" },
+  { href: "/admin/health", label: "Platform health", perm: "security.monitor" },
   { href: "/admin/security", label: "Security", perm: ["security.monitor", "admins.manage"] },
   { href: "/admin/emergency", label: "Emergency controls", perm: "emergency.control" },
   { href: "/admin/settings", label: "Platform settings", perm: "settings.manage" },

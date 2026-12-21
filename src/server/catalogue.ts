@@ -74,12 +74,10 @@ export async function catalogueTree(opts: { includeArchived?: boolean } = {}) {
 }
 
 export async function coursePopularity(limit = 15) {
-  return db
-    .select({ id: subjects.id, name: subjects.name, tutors: sql<number>`(select count(*) from ${tutorSubjects} ts where ts.subject_id = ${subjects.id})`, bookings: sql<number>`(select count(*) from ${bookings} b join ${packages} p on p.id = b.package_id where p.subject_id = ${subjects.id} and b.status in ('confirmed','completed'))` })
-    .from(subjects)
-    .where(eq(subjects.active, true))
-    .orderBy(sql`2 desc`)
-    .limit(limit);
+  // Correlated subqueries name the outer row explicitly: drizzle prints a bare "id" here.
+  const tutors = sql<number>`(select count(*)::int from tutor_subjects ts where ts.subject_id = "subjects"."id")`;
+  const booked = sql<number>`(select count(*)::int from bookings b join packages p on p.id = b.package_id where p.subject_id = "subjects"."id" and b.status in ('confirmed','completed'))`;
+  return db.select({ id: subjects.id, name: subjects.name, tutors, bookings: booked }).from(subjects).where(eq(subjects.active, true)).orderBy(sql`4 desc, 3 desc, 2`).limit(limit);
 }
 
 /* ---------------- admin mutations ---------------- */

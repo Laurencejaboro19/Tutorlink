@@ -5,13 +5,15 @@ import { formatNgn } from "@/lib/money";
 import { formatDateTime, relativeDays } from "@/lib/time";
 import { countStudentBookings, nextSession } from "@/server/booking-queries";
 import { creditBalance } from "@/server/credits";
+import { unreadCount } from "@/server/chat";
+import { listWards } from "@/server/learners";
 
 export const metadata = { title: "Student overview" };
 export const dynamic = "force-dynamic";
 
 export default async function StudentDashboardPage() {
   const user = await requireStudent();
-  const [next, counts, credits] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id)]);
+  const [next, counts, credits, unread, wards] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), user.isGuardian ? listWards(user.id) : Promise.resolve([])]);
   const first = user.displayName ?? user.fullName.split(" ")[0];
   const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -27,6 +29,20 @@ export default async function StudentDashboardPage() {
           </Link>
         }
       />
+      {(unread > 0 || wards.length > 0) && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {unread > 0 && (
+            <Link href="/messages" className={buttonClass("outline", "sm")}>
+              {unread} unread message{unread === 1 ? "" : "s"}
+            </Link>
+          )}
+          {wards.length > 0 && (
+            <Link href="/dashboard/learners" className={buttonClass("outline", "sm")}>
+              Your learners: {wards.map((w) => w.fullName.split(" ")[0]).join(", ")}
+            </Link>
+          )}
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Upcoming sessions" value={counts.upcoming} />
         <Stat label="Completed sessions" value={counts.completed} />

@@ -9,6 +9,7 @@ import { recomputeAllRanks } from "@/server/ranking";
 import { expireSubscriptions } from "@/server/subscriptions";
 import { verificationHousekeeping } from "@/server/verification";
 import { expireStaleOffers } from "@/server/chat";
+import { sendHealthAlerts } from "@/server/monitoring";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -33,6 +34,8 @@ export async function GET(req: Request) {
       ["expiredOffers", expireStaleOffers],
       // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
       ["emails", () => flushEmailQueue({ limit: 200 })],
+      // Last, so it sees the outcome of the steps above on the next day's run.
+      ["healthAlerts", sendHealthAlerts],
     ];
     for (const [key, fn] of steps) {
       try {
