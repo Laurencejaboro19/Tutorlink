@@ -9,7 +9,7 @@ import type { NextConfig } from "next";
  * navigation target only.
  */
 const isDev = process.env.NODE_ENV !== "production";
-const csp = (extraConnect = "") => [
+const csp = (extraConnect = "", frames = "'none'") => [
   "default-src 'self'",
   // 'wasm-unsafe-eval' lets the self-hosted face tracker compile; it does not allow eval() of strings.
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -18,7 +18,7 @@ const csp = (extraConnect = "") => [
   "media-src 'self' blob:",
   "font-src 'self' data:",
   `connect-src 'self' https://*.flutterwave.com https://vercel.com/api/blob https://vercel.com/api/blob/${isDev ? " ws: wss:" : ""}${extraConnect}`,
-  "frame-src 'none'",
+  `frame-src ${frames}`,
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -50,7 +50,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/(.*)",
+        // Everything but interactive packages, which carry a stricter policy of their own (app/api/library/app).
+        source: "/((?!api/library/app/).*)",
         headers: [
           { key: "Content-Security-Policy", value: contentSecurityPolicy },
           { key: "X-Content-Type-Options", value: "nosniff" },
@@ -66,13 +67,18 @@ const nextConfig: NextConfig = {
       },
       ...(camera ? [{ source: "/verify", headers: [{ key: "Content-Security-Policy", value: csp(` wss://streaming-rekognition.${camera}.amazonaws.com https://streaming-rekognition.${camera}.amazonaws.com https://cdn.liveness.rekognition.amazonaws.com`) }] }] : []),
       {
+        // The page that holds a package in a sealed frame.
+        source: "/play/(.*)",
+        headers: [{ key: "Content-Security-Policy", value: csp("", "'self'") }],
+      },
+      {
         // Pictures inside newsletters are loaded by other sites' mail pages.
         source: "/media/(.*)",
         headers: [{ key: "Cross-Origin-Resource-Policy", value: "cross-origin" }],
       },
       {
         // Private areas and API responses must never be cached by shared proxies.
-        source: "/(api|admin|account|dashboard|tutor|guardian|library|messages|publishing|support|verify|receipts|notifications)(.*)",
+        source: "/((?:api(?!/library/app/)|admin|account|dashboard|tutor|guardian|library|messages|play|publishing|support|verify|receipts|notifications).*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
     ];

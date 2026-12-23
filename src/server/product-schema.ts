@@ -10,5 +10,6 @@ export const productFields = {
   examId: optionalId,
   level: z.enum(["", "primary", "junior_secondary", "senior_secondary", "tertiary", "adult", "postgraduate", "professional"]).default(""),
   length: z.string().trim().max(80).default(""),
+  delivery: z.enum(["digital", "physical"]).default("digital"),
   priceNgn: z.string().trim().regex(/^\d{1,7}(\.\d{1,2})?$/, "Enter a price in naira, like 1500."),
 };

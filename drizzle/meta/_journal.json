@@ -127,6 +127,13 @@
       "when": 1798034117433,
       "tag": "0017_outside_services",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798035668194,
+      "tag": "0018_printed_goods",
+      "breakpoints": true
     }
   ]
 }

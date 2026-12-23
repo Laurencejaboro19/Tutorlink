@@ -30,11 +30,12 @@ export default function TermsPage() {
       </ul>
       <h2>Study materials</h2>
       <ul>
-        <li>A material you buy is for your own learning. You may not share, resell or upload it anywhere. PDFs carry your name and order number.</li>
+        <li>A material you buy is for your own learning. You may not share, resell or upload it anywhere. Each copy carries your name and order number.</li>
         <li>You keep a material you bought even if its seller closes their shop. We close it only when it was refunded or removed because it breaks copyright, and then you can ask for your money back.</li>
         <li>If a material cannot be opened, is not what was described or is of poor quality, report it from My Library within 14 days. We decide on a refund to the way you paid.</li>
+        <li>Printed material is sent by its seller, or by us for TutorLink Originals. If it is not sent, does not arrive, or arrives damaged, report it from My Library, at the latest 14 days after it arrives. An order you do not answer about counts as arrived 14 days after it was sent. The delivery cost goes to the seller in full.</li>
         <li>Only verified tutors on Premium+ can sell. A seller states that they own the work or have permission to sell it. Each new material and each new version is reviewed before it goes on sale, but the seller remains responsible for it.</li>
-        <li>Our commission on a sale is the rate of the seller&apos;s plan on that day. A seller can withdraw their share 7 days after the sale, or later while a problem is being looked at.</li>
+        <li>Our commission on a sale is the rate of the seller&apos;s plan on that day. A seller can withdraw their share 7 days after the sale, or 7 days after a printed order arrives, or later while a problem is being looked at.</li>
         <li>When a Premium+ plan ends, the seller cannot add or change materials, and the shop is hidden 7 days later. Sales, earnings and buyers&apos; libraries are not affected.</li>
         <li>TutorLink Originals are published by TutorLink-NG itself, not by a tutor.</li>
         <li>If your work is sold here without your permission, use &ldquo;Report copyright&rdquo; on the material&apos;s page. We remove it when the report is right, and may close the seller&apos;s shop.</li>

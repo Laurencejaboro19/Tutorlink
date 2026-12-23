@@ -2,6 +2,7 @@ import { runCronJob } from "@/lib/cron";
 import { platformDay } from "@/lib/time";
 import { autoCompleteSessions, expireHolds } from "@/server/bookings";
 import { expireStaleAttempts } from "@/server/challenges";
+import { eraseOldAddresses } from "@/server/deliveries";
 import { flushEmailQueue } from "@/server/email-queue";
 import { ensureOpenCycle } from "@/server/leaderboards";
 import { expireStalePayments } from "@/server/payments";
@@ -39,6 +40,7 @@ export async function GET(req: Request) {
       ["verification", verificationHousekeeping],
       ["serviceLog", purgeServiceCalls],
       ["access", expireAccess],
+      ["oldAddresses", () => eraseOldAddresses()],
       ["expiredOffers", expireStaleOffers],
       ["expiredCredits", () => expireCredits()],
       ["dailyChallenges", () => buildDailyChallenges()],

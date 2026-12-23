@@ -53,7 +53,8 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
   } else if (payment.productOrderId) {
     const o = await db.query.productOrders.findFirst({ where: eq(productOrders.id, payment.productOrderId) });
     if (o) {
-      items.push({ label: o.titleAtSale, detail: `${o.origin === "original" ? "TutorLink Original" : "Study material"} · order ${o.reference}`, amount: o.grossNgn });
+      items.push({ label: o.titleAtSale, detail: `${o.origin === "original" ? "TutorLink Original" : "Study material"}${o.delivery === "physical" ? `, printed, ${o.quantity} ${o.quantity === 1 ? "copy" : "copies"}` : ""} · order ${o.reference}`, amount: subNgn(o.grossNgn, o.deliveryFeeNgn) });
+      if (Number(o.deliveryFeeNgn) > 0) items.push({ label: "Delivery", amount: o.deliveryFeeNgn });
       if (Number(o.creditNgn) > 0) items.push({ label: "TutorLink-NG credit applied", amount: `-${o.creditNgn}` });
       backHref = payment.userId === user.id ? (o.status === "paid" ? `/library/${o.id}` : "/dashboard/payments") : "/admin/marketplace/orders";
     }

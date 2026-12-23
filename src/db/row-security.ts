@@ -48,6 +48,7 @@ export const MEMBER_POLICIES: Record<string, string> = {
   push_subscriptions: "user_id = tl_me()",
   // Marketplace
   product_orders: "buyer_id = tl_me() or seller_id = tl_me()",
+  product_deliveries: "exists (select 1 from product_orders o where o.id = order_id)",
   product_downloads: "user_id = tl_me()",
   copyright_claims: "reporter_id = tl_me()",
 };

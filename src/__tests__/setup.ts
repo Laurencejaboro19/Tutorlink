@@ -16,6 +16,7 @@ const NON_REFERENCE_TABLES = [
   "product_issues",
   "product_downloads",
   "product_reviews",
+  "product_deliveries",
   "product_orders",
   "product_versions",
   "product_files",

@@ -8,7 +8,7 @@ import { buttonClass, Spinner } from "@/components/ui";
 import { FILE_TYPES, sizeLabel, typeLabel, typesFor, uploadProblem, type FileKind } from "@/lib/product-files";
 import { attachUploadAction, coverAction, removeFileAction } from "@/server/product-actions";
 
-export type FileRow = { id: string; kind: FileKind; title: string; contentType: string; sizeBytes: number; pages: number | null; warnings: string[]; isNew: boolean };
+export type FileRow = { id: string; kind: FileKind; title: string; contentType: string; sizeBytes: number; pages: number | null; warnings: string[]; isNew: boolean; scan?: string | null };
 
 const typeOf = (f: File) => {
   if (FILE_TYPES[f.type]) return f.type;
@@ -61,8 +61,8 @@ export function ProductFiles({ productId, kind, files, editable, direct, title, 
         {files.map((f) => (
           <li key={f.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
             <div className="min-w-0 flex-1 basis-52">
-              <a href={`/api/products/files/${f.id}`} target="_blank" rel="noreferrer" className="break-words font-medium text-brand-600 hover:underline">{f.title}</a>
-              <p className="text-xs text-ink-500">{typeLabel(f.contentType)}{f.pages ? `, ${f.pages} pages` : ""} · {sizeLabel(f.sizeBytes)}{f.isNew ? " · not yet approved" : ""}</p>
+              <a href={f.contentType === "application/zip" ? `/play/review/${f.id}` : `/api/products/files/${f.id}`} target="_blank" rel="noreferrer" className="break-words font-medium text-brand-600 hover:underline">{f.title}</a>
+              <p className="text-xs text-ink-500">{typeLabel(f.contentType)}{f.pages ? `, ${f.pages} pages` : ""} · {sizeLabel(f.sizeBytes)}{f.isNew ? " · not yet approved" : ""}{f.scan ? ` · ${f.scan}` : ""}</p>
               {f.warnings.map((w) => <p key={w} className="text-xs text-warning-600">{w}</p>)}
             </div>
             {editable && (

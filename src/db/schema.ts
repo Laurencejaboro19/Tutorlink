@@ -2105,7 +2105,10 @@ export const products = pgTable(
     length: varchar("length", { length: 80 }).notNull().default(""), // "120 pages", "14 lessons"
     priceNgn: money("price_ngn").notNull(),
     delivery: varchar("delivery", { length: 8 }).$type<"digital" | "physical">().notNull().default("digital"),
-    stock: integer("stock"), // physical goods only, for later
+    // Printed goods: copies ready to send, what sending one order costs the buyer, and how the seller sends it
+    stock: integer("stock"),
+    deliveryFeeNgn: money("delivery_fee_ngn").notNull().default("0"),
+    deliveryNote: varchar("delivery_note", { length: 200 }).notNull().default(""),
     liveVersion: integer("live_version").notNull().default(0),
     /** A new edition of something already on sale: details waiting for review while the current one stays available. */
     revision: jsonb("revision").$type<ProductDetails & { notes: string }>(),
@@ -2182,6 +2185,9 @@ export const productOrders = pgTable(
     status: productOrderStatusEnum("status").notNull().default("pending"),
     titleAtSale: varchar("title_at_sale", { length: 160 }).notNull(),
     versionAtSale: integer("version_at_sale").notNull(),
+    delivery: varchar("delivery", { length: 8 }).$type<"digital" | "physical">().notNull().default("digital"),
+    quantity: smallint("quantity").notNull().default(1),
+    deliveryFeeNgn: money("delivery_fee_ngn").notNull().default("0"), // part of gross; no commission is taken on it
     grossNgn: money("gross_ngn").notNull(),
     creditNgn: money("credit_ngn").notNull().default("0"),
     amountDueNgn: money("amount_due_ngn").notNull(),
@@ -2200,11 +2206,34 @@ export const productOrders = pgTable(
     createdAt: when("created_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("product_orders_owned_uq").on(t.buyerId, t.productId).where(sql`status = 'paid'`),
+    uniqueIndex("product_orders_owned_uq").on(t.buyerId, t.productId).where(sql`status = 'paid' and delivery = 'digital'`),
     index("product_orders_buyer_idx").on(t.buyerId, t.createdAt),
     index("product_orders_seller_idx").on(t.sellerId, t.paidAt),
     index("product_orders_product_idx").on(t.productId, t.status),
   ],
+);
+
+export type DeliveryStatus = "waiting" | "to_send" | "sent" | "arrived" | "cancelled";
+/** Where a printed order goes and how far it is. Kept apart from the order so the address can be erased later. */
+export const productDeliveries = pgTable(
+  "product_deliveries",
+  {
+    orderId: uuid("order_id").primaryKey().references(() => productOrders.id),
+    status: varchar("status", { length: 9 }).$type<DeliveryStatus>().notNull().default("waiting"),
+    name: varchar("name", { length: 120 }).notNull(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    address: varchar("address", { length: 300 }).notNull(),
+    state: varchar("state", { length: 60 }).notNull(),
+    note: varchar("note", { length: 200 }).notNull().default(""),
+    courier: varchar("courier", { length: 200 }).notNull().default(""), // "GIG, tracking 123"
+    sentAt: when("sent_at"),
+    arrivedAt: when("arrived_at"),
+    arrivedHow: varchar("arrived_how", { length: 6 }).$type<"buyer" | "time" | "staff">(),
+    lateToldAt: when("late_told_at"),
+    erasedAt: when("erased_at"),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("product_deliveries_status_idx").on(t.status, t.createdAt)],
 );
 
 export const productReviews = pgTable(

@@ -48,7 +48,7 @@ export const PRODUCT_STATUS: Record<ProductStatus, { label: string; tone: "neutr
 };
 export const RIGHTS_STATEMENT = "I made this material, or I have written permission from its owner to sell it. It does not copy anyone else's book, notes, questions or pictures without permission. I understand that TutorLink-NG removes material that breaks copyright and can close a seller's shop.";
 
-export type ProductInput = ProductDetails & { priceNgn: string };
+export type ProductInput = ProductDetails & { priceNgn: string; delivery?: "digital" | "physical" };
 
 /** On sale to the public right now. The seller's plan and verification are read live, so a lapse needs no job. */
 export const onSale = sql`(${products.status} = 'published' and ((${products.origin} = 'original' and coalesce(${products.rightsExpiresOn} >= current_date, true)) or (${products.origin} = 'tutor' and tl_seller_open(${products.sellerId}))))`;
@@ -138,7 +138,7 @@ export async function createProduct(userId: string, input: ProductInput): Promis
   if (!(await rateLimit(`product:create:${userId}`, 20, 86_400))) throw new DomainError("You can start 20 products a day. Please continue tomorrow.");
   const [d, priceNgn] = [await checkDetails({ ...input, coverAssetId: null }, "marketplace"), await checkPrice(input.priceNgn)];
   return db.transaction(async (tx) => {
-    const [p] = await tx.insert(products).values({ ...detailColumns(d), priceNgn, origin: "tutor", sellerId: userId, createdBy: userId }).returning();
+    const [p] = await tx.insert(products).values({ ...detailColumns(d), priceNgn, delivery: input.delivery ?? "digital", origin: "tutor", sellerId: userId, createdBy: userId }).returning();
     await logProductEvent(tx, p.id, userId, null, "draft");
     await audit({ actorId: userId, actorRole: "tutor", action: "product.create", targetType: "product", targetId: p.id, after: { title: d.title } }, tx);
     return p;
@@ -193,13 +193,24 @@ export async function submitProduct(userId: string, id: string, rightsConfirmed:
   if (!isLive(p) && !["draft", "rejected"].includes(p.status)) throw new DomainError("This product cannot be submitted.");
   const d = p.revision ?? detailsOf(p);
   if (d.description.length < 40) throw new DomainError("Describe what is inside in a few sentences, so buyers know what they get.");
-  if (!(await listFiles(id, nextVersion(p), ["main"])).length) throw new DomainError("Upload at least one file for buyers.");
+  const problem = await notReady(p);
+  if (problem) throw new DomainError(problem);
   await db.transaction(async (tx) => {
     const set = { rightsStatement: RIGHTS_STATEMENT, rightsConfirmedAt: new Date(), submittedAt: new Date(), reviewNote: null, updatedAt: new Date() };
     await tx.update(products).set(isLive(p) ? { ...set, revisionStatus: "submitted" } : { ...set, status: "submitted" }).where(eq(products.id, id));
     await logProductEvent(tx, id, userId, p.status, "submitted", isLive(p) ? `New version ${nextVersion(p)}` : null);
     await audit({ actorId: userId, actorRole: "tutor", action: "product.submit", targetType: "product", targetId: id, after: { rights: RIGHTS_STATEMENT } }, tx);
   });
+}
+
+/** What is still missing before something can go on sale: files for a download, copies and a price for a printed one. */
+export async function notReady(p: Product, exec: Tx | typeof db = db): Promise<string | null> {
+  if (p.delivery === "digital") return (await listFiles(p.id, nextVersion(p), ["main"], exec)).length ? null : "Upload at least one file for buyers.";
+  if (!(await listFiles(p.id, nextVersion(p), ["preview"], exec)).length) return "Add a few sample pages or a photo as the free preview, so buyers and our team can see it.";
+  if (toKobo(p.priceNgn) <= 0n) return "Set a price. Printed copies cannot be free.";
+  if (!p.stock) return "Say how many copies you have ready to send.";
+  if (p.deliveryNote.length < 10) return "Say how you send it and how long it takes.";
+  return null;
 }
 
 /** Needs no plan: taking work back or off the shelf is always the seller's right. */
@@ -342,13 +353,13 @@ export const listClaims = (status: "open" | "closed") =>
 const rating = sql<string | null>`(select avg(r.rating)::numeric(3,2) from product_reviews r where r.product_id = "products"."id" and r.status = 'published')`;
 const ratings = sql<number>`(select count(*)::int from product_reviews r where r.product_id = "products"."id" and r.status = 'published')`;
 const sold = sql<number>`(select count(*)::int from product_orders o where o.product_id = "products"."id" and o.status = 'paid')`;
-const card = { id: products.id, origin: products.origin, title: products.title, priceNgn: products.priceNgn, length: products.length, level: products.level, coverAssetId: products.coverAssetId, category: productCategories.name, subject: subjects.name, exam: exams.name, seller: users.displayName, sellerId: products.sellerId, publishedAt: products.publishedAt, rating, ratings, sold };
+const card = { id: products.id, origin: products.origin, title: products.title, priceNgn: products.priceNgn, length: products.length, delivery: products.delivery, stock: products.stock, level: products.level, coverAssetId: products.coverAssetId, category: productCategories.name, subject: subjects.name, exam: exams.name, seller: users.displayName, sellerId: products.sellerId, publishedAt: products.publishedAt, rating, ratings, sold };
 export type ProductCard = Awaited<ReturnType<typeof searchProducts>>["rows"][number];
 
 const shelf = () =>
   db.select(card).from(products).innerJoin(productCategories, eq(productCategories.id, products.categoryId)).leftJoin(subjects, eq(subjects.id, products.subjectId)).leftJoin(exams, eq(exams.id, products.examId)).leftJoin(users, eq(users.id, products.sellerId));
 
-export type ShelfFilter = { origin?: "tutor" | "original"; q?: string; subject?: number; level?: string; exam?: number; category?: number; max?: number; seller?: string; sort?: "new" | "popular" | "rating" | "price"; page?: number };
+export type ShelfFilter = { origin?: "tutor" | "original"; q?: string; subject?: number; level?: string; exam?: number; category?: number; max?: number; seller?: string; delivery?: "digital" | "physical"; sort?: "new" | "popular" | "rating" | "price"; page?: number };
 export async function searchProducts(f: ShelfFilter, size = 24) {
   const page = Math.max(1, f.page ?? 1);
   const q = f.q?.trim().slice(0, 80).replace(/[%_\\]/g, "\\$&");
@@ -362,6 +373,7 @@ export async function searchProducts(f: ShelfFilter, size = 24) {
     f.category ? eq(products.categoryId, f.category) : undefined,
     f.max !== undefined ? sql`${products.priceNgn} <= ${f.max}` : undefined,
     f.seller ? eq(products.sellerId, f.seller) : undefined,
+    f.delivery ? eq(products.delivery, f.delivery) : undefined,
   );
   const order: SQL[] = { new: [desc(products.publishedAt)], popular: [sql`${sold} desc`, desc(products.publishedAt)], rating: [sql`${rating} desc nulls last`, sql`${ratings} desc`], price: [asc(products.priceNgn), desc(products.publishedAt)] }[f.sort ?? "new"];
   const [rows, [{ n }]] = await Promise.all([
@@ -377,7 +389,7 @@ export async function productPage(id: string, viewer: ViewerLike) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [row] = await db.select({ ...card, p: products, open: sql<boolean>`${onSale}` }).from(products).innerJoin(productCategories, eq(productCategories.id, products.categoryId)).leftJoin(subjects, eq(subjects.id, products.subjectId)).leftJoin(exams, eq(exams.id, products.examId)).leftJoin(users, eq(users.id, products.sellerId)).where(eq(products.id, id));
   if (!row) return null;
-  const [owned] = viewer ? await db.select({ id: productOrders.id }).from(productOrders).where(and(eq(productOrders.productId, id), eq(productOrders.buyerId, viewer.id), eq(productOrders.status, "paid"))) : [];
+  const [owned] = viewer ? await db.select({ id: productOrders.id }).from(productOrders).where(and(eq(productOrders.productId, id), eq(productOrders.buyerId, viewer.id), eq(productOrders.status, "paid"))).orderBy(desc(productOrders.paidAt)).limit(1) : [];
   if (!row.open && !owned) return null;
   const [files, reviews, versions, people] = await Promise.all([
     listFiles(id, row.p.liveVersion, ["main", "preview"]),

@@ -27,7 +27,7 @@ export default async function ProblemsPage() {
           {open.map(({ i, o, buyer, email, opened }) => (
             <li key={i.id} className="px-5 py-4 text-sm">
               <p><strong className="text-ink-900">{ISSUE_KINDS[i.kind as IssueKind]}</strong> · <Link href={o.origin === "tutor" ? `/admin/marketplace/${o.productId}` : `/publishing/${o.productId}`} className="text-brand-600 hover:underline">{o.titleAtSale}</Link></p>
-              <p className="text-xs text-ink-500">{buyer} ({email}) · {formatDateTime(i.createdAt)} · paid {formatNgn(o.grossNgn)} · files opened {opened} {opened === 1 ? "time" : "times"}</p>
+              <p className="text-xs text-ink-500">{buyer} ({email}) · {formatDateTime(i.createdAt)} · paid {formatNgn(o.grossNgn)}{o.delivery === "physical" ? " · printed order" : ` · files opened ${opened} ${opened === 1 ? "time" : "times"}`}</p>
               <p className="mt-2 whitespace-pre-line text-ink-800">{i.message}</p>
               {i.status === "refunding" ? <p className="mt-2"><Badge tone="brand">Refund waiting for finance</Badge></p> : (
                 <div className="mt-3 grid gap-4 md:grid-cols-2">

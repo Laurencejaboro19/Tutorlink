@@ -227,8 +227,8 @@ describe("files", () => {
     expect(await openableFile(f.id, null)).toBeNull();
     expect(await openableFile(f.id, { id: b.id })).toBeNull();
     expect(await openableFile(f.id, { id: s.id })).toBeTruthy();
-    const marked = await PDFDocument.load(await watermarkPdf(await pdf(), "Adé Ọlá", o.reference));
-    expect(marked.getSubject()).toBe(`Licensed to Ade Ola, order ${o.reference}`);
+    const marked = await PDFDocument.load(await watermarkPdf(await pdf(), { name: "Ade Ola", reference: o.reference }));
+    expect(marked.getSubject()).toBe(`Licensed to Ade Ola. Order ${o.reference}. TutorLink-NG. Not for sharing or resale.`);
     const part = await openStored(f.storageKey, null, "bytes=0-4");
     expect(Buffer.from(await new Response(part.stream).arrayBuffer()).toString()).toBe("%PDF-");
     expect(part.contentRange).toMatch(/^bytes 0-4\//);

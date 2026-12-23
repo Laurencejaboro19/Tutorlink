@@ -15,7 +15,8 @@ self.addEventListener("fetch", (e) => {
   const { request } = e;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== location.origin) return;
+  // Files and downloads go straight to the server, which checks how each one is being opened.
+  if (url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
   if (request.mode === "navigate") {
     e.respondWith(fetch(request).catch(() => caches.match("/offline.html")));
     return;

@@ -47,6 +47,8 @@ export const settingDefaults = {
   "marketplace.fee_bearer": "platform", // who pays the card processing fee: platform or seller
   "marketplace.hold_days": 7, // days before a seller can withdraw what a sale earned
   "marketplace.refund_days": 14, // days in which a buyer can report a problem
+  "marketplace.send_days": 5, // days a seller has to send a printed order before both sides are told it is late
+  "marketplace.arrive_days": 14, // days after sending when an order counts as arrived if the buyer says nothing
   "marketplace.lapse_grace_days": 7, // days listings stay on sale after Premium+ ends
   "marketplace.credit_pct": 0, // share of a tutor's product that credits can pay
   "originals.credit_pct": 50, // share of a TutorLink Original that credits can pay

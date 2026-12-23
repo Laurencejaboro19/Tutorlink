@@ -8,7 +8,7 @@ import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import type { AdminActor } from "./admin";
 import { inVersion, listFiles, nextVersion } from "./product-files";
-import { checkDetails, checkPrice, detailColumns, detailsOf, logProductEvent, productHistory, releaseVersion, type Product, type ProductInput, type ProductStatus } from "./products";
+import { checkDetails, checkPrice, detailColumns, detailsOf, logProductEvent, notReady, productHistory, releaseVersion, type Product, type ProductInput, type ProductStatus } from "./products";
 
 /**
  * TutorLink Originals: what the platform itself publishes, under its own imprint.
@@ -77,7 +77,7 @@ export async function saveWork(actor: AdminActor, id: string | null, input: Prod
     need(c.write);
     const d = await checkDetails({ ...input, coverAssetId: null }, "originals");
     return db.transaction(async (tx) => {
-      const [p] = await tx.insert(products).values({ ...detailColumns(d), priceNgn, origin: "original", createdBy: actor.id }).returning();
+      const [p] = await tx.insert(products).values({ ...detailColumns(d), priceNgn, delivery: input.delivery ?? "digital", origin: "original", createdBy: actor.id }).returning();
       const [me] = await tx.select({ name: users.fullName }).from(users).where(eq(users.id, actor.id));
       if (c.roles.includes("author") || c.roles.includes("content_developer")) await tx.insert(productContributors).values({ productId: p.id, userId: actor.id, name: me.name, role: c.roles.includes("author") ? "author" : "content_developer" });
       await logProductEvent(tx, p.id, actor.id, null, "draft");
@@ -142,7 +142,8 @@ export async function moveWork(actor: AdminActor, id: string, to: ProductStatus,
     const files = await listFiles(id, nextVersion(p), undefined, tx);
     if (to === "submitted" || (to === "published" && !p.liveVersion)) {
       if (p.description.length < 40) throw new DomainError("Describe the work in a few sentences first.");
-      if (!files.some((f) => f.kind === "main")) throw new DomainError("Upload the material first.");
+      const missing = await notReady(p, tx);
+      if (missing) throw new DomainError(missing);
     }
     if (to === "published") {
       const bad = rightsProblem(p, files.some((f) => f.kind === "rights"));
@@ -168,7 +169,7 @@ export async function releaseEdition(actor: AdminActor, id: string, notes: strin
     const next = nextVersion(p);
     const [{ n }] = await tx.select({ n: count() }).from(productFiles).where(and(eq(productFiles.productId, id), or(eq(productFiles.addedIn, next), eq(productFiles.removedIn, next))));
     if (!n) throw new DomainError("Nothing has changed since the last edition.");
-    if (!(await listFiles(id, next, ["main"], tx)).length) throw new DomainError("The new edition has no files.");
+    if (p.delivery === "digital" && !(await listFiles(id, next, ["main"], tx)).length) throw new DomainError("The new edition has no files.");
     await tx.update(products).set({ reviewedBy: actor.id, reviewedAt: new Date() }).where(eq(products.id, id));
     await releaseVersion(tx, p, actor.id, notes.trim().slice(0, 500));
     await logProductEvent(tx, id, actor.id, p.status, "published", `Edition ${next}: ${notes.trim()}`);

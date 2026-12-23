@@ -11,9 +11,9 @@ const n = (sp: SP, k: string) => (/^\d{1,9}$/.test(s(sp, k)) ? Number(s(sp, k)) 
 /** Search, filters and results, shared by the marketplace and the Originals shelf. */
 export async function Shelf({ base, sp, origin }: { base: string; sp: SP; origin?: "original" }) {
   const by = origin ?? (["tutor", "original"].includes(s(sp, "by")) ? (s(sp, "by") as "tutor") : undefined);
-  const f: ShelfFilter = { origin: by, q: s(sp, "q"), subject: n(sp, "subject"), exam: n(sp, "exam"), level: LEVELS.some((l) => l.value === s(sp, "level")) ? s(sp, "level") : undefined, category: n(sp, "type"), max: n(sp, "max"), sort: (["new", "popular", "rating", "price"].includes(s(sp, "sort")) ? s(sp, "sort") : "new") as ShelfFilter["sort"], page: n(sp, "page") };
+  const f: ShelfFilter = { origin: by, q: s(sp, "q"), subject: n(sp, "subject"), exam: n(sp, "exam"), level: LEVELS.some((l) => l.value === s(sp, "level")) ? s(sp, "level") : undefined, category: n(sp, "type"), max: n(sp, "max"), delivery: ["digital", "physical"].includes(s(sp, "how")) ? (s(sp, "how") as "digital") : undefined, sort: (["new", "popular", "rating", "price"].includes(s(sp, "sort")) ? s(sp, "sort") : "new") as ShelfFilter["sort"], page: n(sp, "page") };
   const [res, subjects, exams, cats] = await Promise.all([searchProducts(f), listSubjects(), listExams(), listCategories(by === "original" ? "originals" : by === "tutor" ? "marketplace" : undefined)]);
-  const keep = { q: s(sp, "q"), subject: s(sp, "subject"), exam: s(sp, "exam"), level: s(sp, "level"), type: s(sp, "type"), max: s(sp, "max"), sort: s(sp, "sort"), by: origin ? "" : s(sp, "by") };
+  const keep = { q: s(sp, "q"), subject: s(sp, "subject"), exam: s(sp, "exam"), level: s(sp, "level"), type: s(sp, "type"), max: s(sp, "max"), how: s(sp, "how"), sort: s(sp, "sort"), by: origin ? "" : s(sp, "by") };
   const href = (over: Record<string, string>) => `${base}?${new URLSearchParams(Object.entries({ ...keep, ...over }).filter(([, v]) => v))}`;
   const active = Object.entries(keep).filter(([k, v]) => v && !["sort", "by"].includes(k)).length;
   return (
@@ -41,6 +41,7 @@ export async function Shelf({ base, sp, origin }: { base: string; sp: SP; origin
             <Select name="exam" defaultValue={keep.exam} aria-label="Exam"><option value="">Any exam</option>{exams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
             <Select name="type" defaultValue={keep.type} aria-label="Kind of material"><option value="">Any kind</option>{cats.map((x) => <option key={x.id} value={x.id}>{x.name}{!by && x.scope === "originals" ? " (Originals)" : ""}</option>)}</Select>
             <Select name="max" defaultValue={keep.max} aria-label="Price"><option value="">Any price</option><option value="0">Free</option>{[1000, 2500, 5000, 10000].map((x) => <option key={x} value={x}>Up to ₦{x.toLocaleString("en-NG")}</option>)}</Select>
+            <Select name="how" defaultValue={keep.how} aria-label="How you get it"><option value="">Download or printed</option><option value="digital">Download</option><option value="physical">Printed</option></Select>
             <Select name="sort" defaultValue={f.sort} aria-label="Order"><option value="new">Newest first</option><option value="popular">Most bought</option><option value="rating">Best rated</option><option value="price">Lowest price</option></Select>
           </div>
         </details>

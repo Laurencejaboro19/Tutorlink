@@ -1092,6 +1092,8 @@ export const settingDescriptions: Record<SettingKey, string> = {
   "marketplace.fee_bearer": "Who pays the card processing fee on a tutor's product: platform or seller.",
   "marketplace.hold_days": "Days after a sale before the tutor can withdraw what it earned.",
   "marketplace.refund_days": "Days after buying in which a buyer can report a problem and ask for a refund.",
+  "marketplace.send_days": "Days a seller has to send a printed order. After that the buyer and the seller are both told it is late.",
+  "marketplace.arrive_days": "Days after sending when a printed order counts as arrived if the buyer has not answered.",
   "marketplace.lapse_grace_days": "Days a tutor's products stay on sale after Premium+ ends.",
   "marketplace.credit_pct": "Largest share of a tutor's product that credits can pay. The platform covers it, so the tutor still earns in full.",
   "originals.credit_pct": "Largest share of a TutorLink Original that credits can pay.",

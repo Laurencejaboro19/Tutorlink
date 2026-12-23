@@ -6,9 +6,11 @@ import { db, type Tx } from "@/db";
 import { productDownloads, productFiles, productOrders, products, users, type ScanStatus } from "@/db/schema";
 import { blobConfigured, deleteDocument, getDocument, openStored, putDocument, sanitiseFileName, storedSize } from "@/lib/blob";
 import { keyedHash } from "@/lib/crypto";
+import { markLine, type Mark } from "@/lib/file-marks";
 import { FILE_TYPES, maxFor, uploadProblem, type FileKind } from "@/lib/product-files";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { inspectPackage, packageParts } from "@/lib/web-package";
 import { getSetting } from "@/lib/settings";
 import { INFECTED, scanNow } from "@/server/scanning";
 import { activeProvider } from "@/server/services";
@@ -39,6 +41,7 @@ export function bytesMatch(b: Buffer, type: string): boolean {
   const ext = FILE_TYPES[type]?.ext;
   if (ext === "pdf") return b.subarray(0, 1024).includes("%PDF-");
   if (ext === "docx" || ext === "pptx" || ext === "xlsx") return starts(b, ZIP) && b.includes(OFFICE[ext]) && b.includes("[Content_Types].xml");
+  if (ext === "zip") return starts(b, ZIP);
   if (ext === "epub") return starts(b, ZIP) && b.subarray(0, 100).includes("application/epub+zip");
   if (ext === "mp4") return b.subarray(4, 8).toString("latin1") === "ftyp";
   if (ext === "webm") return starts(b, [0x1a, 0x45, 0xdf, 0xa3]);
@@ -53,6 +56,8 @@ export async function inspectDocument(b: Buffer, type: string): Promise<{ pages:
   const warnings: string[] = [];
   if (type !== "application/pdf") {
     if (b.includes("vbaProject.bin")) throw new DomainError("This file has macros in it. Save it without macros and upload it again.");
+    // A small file that unpacks to something enormous would stop the server when it adds the buyer's name.
+    if (packageParts(b).reduce((n, p) => n + p.size, 0) > 400 * 1024 * 1024) throw new DomainError("This file is too big once it is opened. Make its pictures smaller and upload it again.");
     if (b.includes("oleObject")) warnings.push("Has an embedded object");
     return { pages: null, warnings };
   }
@@ -110,6 +115,7 @@ export async function attachUpload(input: { product: Pick<typeof products.$infer
     if (!bytesMatch(bytes, type)) return drop("That file is not really the kind of file its name says.");
     try {
       if (FILE_TYPES[type].group === "doc") ({ pages, warnings } = await inspectDocument(bytes, type));
+      if (FILE_TYPES[type].group === "web") ({ warnings } = inspectPackage(bytes));
     } catch (e) {
       return drop(e instanceof DomainError ? e.message : "This file could not be read.");
     }
@@ -185,22 +191,21 @@ export async function logDownload(userId: string, orderId: string, fileId: strin
 }
 
 /** Stamps every page with who bought it. The mark is small, but it names the source of a shared copy. */
-export async function watermarkPdf(bytes: Buffer, buyer: string, reference: string): Promise<Uint8Array> {
+export async function watermarkPdf(bytes: Buffer, m: Mark): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  // The built-in font has no Yoruba or Igbo marks, so names are written without them.
-  const name = buyer.normalize("NFD").replace(/[^\x20-\x7e]/g, "").slice(0, 60) || "Buyer";
-  const line = `Licensed to ${name}. Order ${reference}. TutorLink-NG. Not for sharing or resale.`;
   for (const page of doc.getPages()) {
     const { x, y, width, height } = page.getMediaBox();
-    page.drawText(line, { x: x + 24, y: y + 10, size: 7, font, color: rgb(0.35, 0.4, 0.47), opacity: 0.85 });
+    page.drawText(markLine(m), { x: x + 24, y: y + 10, size: 7, font, color: rgb(0.35, 0.4, 0.47), opacity: 0.85 });
     const size = Math.min(26, width / 18);
-    page.drawText(`${name} · ${reference}`.replace("·", "-"), { x: x + width * 0.16, y: y + height * 0.3, size, font, color: rgb(0.45, 0.5, 0.58), opacity: 0.09, rotate: degrees(40) });
+    page.drawText(`${m.name} - ${m.reference}`, { x: x + width * 0.16, y: y + height * 0.3, size, font, color: rgb(0.45, 0.5, 0.58), opacity: 0.09, rotate: degrees(40) });
   }
-  doc.setSubject(`Licensed to ${name}, order ${reference}`);
+  doc.setSubject(markLine(m));
   return doc.save({ useObjectStreams: false });
 }
 
-export async function buyerName(userId: string) {
-  return (await db.query.users.findFirst({ where: eq(users.id, userId), columns: { fullName: true } }))?.fullName ?? "Buyer";
+/** Who a copy belongs to. File formats and built-in fonts often lack Yoruba and Igbo marks, so names are written without them. */
+export async function buyerMark(userId: string, reference: string): Promise<Mark> {
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { fullName: true } });
+  return { name: (u?.fullName ?? "").normalize("NFD").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60) || "Buyer", reference };
 }

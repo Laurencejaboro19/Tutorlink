@@ -116,6 +116,7 @@ export const TYPE_CATEGORIES: Readonly<Record<string, CategoryKey>> = {
   "product.sold": "payments",
   "product.payment_failed": "payments",
   "product.refunded": "payments",
+  "product.delivery": "payments",
   "product.review": "account",
   "product.issue": "payments",
 

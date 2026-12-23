@@ -15,7 +15,7 @@ export default async function NewProductPage() {
   const { options, priceHelp } = await productOptions("marketplace");
   return (
     <>
-      <PageHeader eyebrow="My Marketplace" title="Add a product" description="Start with the details. You add the files next, then send it for review." />
+      <PageHeader eyebrow="My Marketplace" title="Add a product" description="Start with the details. You add the files, or copies and delivery, next. Then you send it for review." />
       <Card className="p-5"><ProductForm action={saveProductAction} options={options} priceHelp={priceHelp} /></Card>
     </>
   );

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { DeliveryForm } from "@/components/delivery-form";
 import { Cover } from "@/components/product-card";
 import { CoverForm, ProductFiles, type FileRow } from "@/components/product-files";
 import { ProductForm } from "@/components/product-form";
@@ -12,6 +13,7 @@ import { formatDate, formatDateTime } from "@/lib/time";
 import { openWork, PUBLISHING_LABEL, RIGHTS_BASIS } from "@/server/originals";
 import { addContributorAction, moveWorkAction, releaseEditionAction, removeContributorAction, saveRightsAction, saveWorkAction } from "@/server/originals-actions";
 import { productOptions } from "@/server/product-options";
+import { SCAN_LABELS } from "@/server/scanning";
 import { listCategories, PRODUCT_STATUS } from "@/server/products";
 import { requirePublishing } from "@/server/publishing-access";
 import { RightsFields } from "./rights-fields";
@@ -25,7 +27,7 @@ export default async function WorkPage({ params }: PageProps<"/publishing/[id]">
   if (!d) notFound();
   const { p, moves, edit } = d;
   const [{ options, priceHelp }, cats] = await Promise.all([productOptions("originals"), listCategories("originals", true)]);
-  const rows = (kind: FileKind): FileRow[] => d.files.filter((f) => f.kind === kind).map((f) => ({ id: f.id, kind, title: f.title, contentType: f.contentType, sizeBytes: f.sizeBytes, pages: f.pages, warnings: f.warnings, isNew: f.addedIn > p.liveVersion && p.liveVersion > 0 }));
+  const rows = (kind: FileKind): FileRow[] => d.files.filter((f) => f.kind === kind).map((f) => ({ id: f.id, kind, title: f.title, contentType: f.contentType, sizeBytes: f.sizeBytes, pages: f.pages, warnings: f.warnings, isNew: f.addedIn > p.liveVersion && p.liveVersion > 0, scan: SCAN_LABELS[f.scanStatus] ?? null }));
   const direct = blobConfigured();
   const pending = p.status === "published" && d.files.some((f) => f.addedIn > p.liveVersion && f.kind !== "rights");
   const people = c.manage || c.rights;
@@ -38,9 +40,10 @@ export default async function WorkPage({ params }: PageProps<"/publishing/[id]">
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="space-y-6">
           <Card className="space-y-6 p-5">
-            <ProductFiles productId={p.id} kind="main" files={rows("main")} editable={edit} direct={direct} title="The work" help="PDF, Word, PowerPoint or Excel up to 60 MB. Audio and video up to 500 MB." />
+            <ProductFiles productId={p.id} kind="main" files={rows("main")} editable={edit} direct={direct} title={p.delivery === "physical" ? "Files that come with it" : "The work"} help="PDF, Word, PowerPoint, Excel or EPUB up to 60 MB. Audio and video up to 500 MB. An interactive web page with its files as a ZIP, up to 25 MB." />
             <ProductFiles productId={p.id} kind="preview" files={rows("preview")} editable={edit} direct={direct} title="Free preview" help="Sample pages or a short clip that anyone can open. Up to 20 MB." />
           </Card>
+          {p.delivery === "physical" && <Card className="p-5"><h2 className="mb-4 font-semibold text-ink-900">Copies and delivery</h2><DeliveryForm key={`${p.stock}:${p.updatedAt.getTime()}`} id={p.id} stock={p.stock} fee={p.deliveryFeeNgn} note={p.deliveryNote} disabled={!(c.manage || (edit && !p.liveVersion))} /></Card>}
           <Card className="p-5">
             <ProductForm key={p.updatedAt.getTime()} action={saveWorkAction} options={{ ...options, categories: options.categories.some((x) => x.id === p.categoryId) ? options.categories : cats }} priceHelp={priceHelp} disabled={!edit} value={{ id: p.id, title: p.title, description: p.description, categoryId: p.categoryId, subjectId: p.subjectId, examId: p.examId, level: p.level ?? "", length: p.length ?? "", priceNgn: p.priceNgn }} />
           </Card>

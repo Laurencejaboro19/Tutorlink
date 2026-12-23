@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         <li>Account data: name, email, phone, password hash, location (state, LGA, city).</li>
         <li>Verification data for tutors, students and guardians: identity document type, number and photo, and qualification documents. Numbers are encrypted, files are private, and none of it is shown publicly.</li>
         <li>Camera pictures and a movement report, when your role needs the camera check. These count as sensitive personal data, so we ask for your consent first.</li>
-        <li>Transaction data: bookings, payment references and status from Flutterwave, and materials you buy, with when you open or download them. We never store full card numbers.</li>
+        <li>Transaction data: bookings, payment references and status from Flutterwave, and materials you buy, with when you open or download them. For a printed order, the name, phone and address you give. The seller sees them only to send it, and we erase them 90 days after it arrives. We never store full card numbers.</li>
         <li>Activity data: challenge attempts, game scores, learning days, streaks, credits, reviews, notifications, security logs (IP address, user agent).</li>
         <li>Learning choices: your level, interests, reminder times and nickname. Leaderboards and achievement pages show a name or nickname, badges and streaks only. Learners under 18 always appear under a nickname.</li>
         <li>If you turn on push notifications: an address from your browser’s own push service for that device. Turning them off deletes it.</li>

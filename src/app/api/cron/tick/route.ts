@@ -2,6 +2,7 @@ import { runCronJob } from "@/lib/cron";
 import { localParts, platformDay } from "@/lib/time";
 import { expireHolds } from "@/server/bookings";
 import { buildDailyChallenges } from "@/server/daily-challenge";
+import { deliveryRound } from "@/server/deliveries";
 import { flushEmailQueue } from "@/server/email-queue";
 import { autoProtectStreaks } from "@/server/engagement";
 import { flushNewsletters, startDueCampaigns } from "@/server/newsletter";
@@ -38,6 +39,7 @@ export async function GET(req: Request) {
       ["virusScans", () => scanBacklog()],
       ["expiredHolds", expireHolds],
       ["expiredOrders", () => expireProductOrders(now)],
+      ["deliveries", () => deliveryRound(now)],
       ["reminders", () => sendStreakReminders(now)],
       ["push", () => flushPushQueue()],
       ["emails", () => flushEmailQueue({ limit: 40 })],

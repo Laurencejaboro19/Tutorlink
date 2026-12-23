@@ -5,6 +5,7 @@ import { requireTutor } from "@/lib/auth";
 import { formatNgn, fromKobo, subNgn, toKobo } from "@/lib/money";
 import { formatDate } from "@/lib/time";
 import { requestableBalance } from "@/server/payouts";
+import { countToSend } from "@/server/deliveries";
 import { sellerDashboard } from "@/server/product-orders";
 import { listOwnProducts, PRODUCT_STATUS, sellerState } from "@/server/products";
 
@@ -15,7 +16,7 @@ const month = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("e
 
 export default async function MarketplacePage() {
   const user = await requireTutor();
-  const [state, rows, d, bal] = await Promise.all([sellerState(user.id), listOwnProducts(user.id), sellerDashboard(user.id), requestableBalance(user.id)]);
+  const [toSend, state, rows, d, bal] = await Promise.all([countToSend(user.id), sellerState(user.id), listOwnProducts(user.id), sellerDashboard(user.id), requestableBalance(user.id)]);
   if (!state.canSell && !rows.length && !d.sales)
     return (
       <>
@@ -32,6 +33,7 @@ export default async function MarketplacePage() {
           {state.reason} {state.stillOnSaleUntil ? `Your products stay on sale until ${formatDate(state.stillOnSaleUntil)}, then they are hidden.` : "Your products are hidden from the shop."} People who bought them keep them, and your earnings are safe. <Link href={state.premiumPlus ? "/verify" : "/tutor/subscription"} className="font-semibold underline">{state.premiumPlus ? "Verify" : "Renew Premium+"}</Link>
         </Alert>
       )}
+      {toSend > 0 && <Alert tone="info" title={`${toSend} printed ${toSend === 1 ? "order is" : "orders are"} waiting for you to send`} className="mb-6"><Link href="/tutor/marketplace/sales" className="font-semibold underline">See the addresses</Link></Alert>}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Products" value={d.total} hint={`${d.published} on sale, ${d.pending} in review`} />
         <Stat label="Sales" value={d.sales} hint={d.refunded ? `${d.refunded} refunded` : "Completed and paid"} />

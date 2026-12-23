@@ -27,6 +27,7 @@ export function ProductTile({ p }: { p: Card }) {
       <span className="relative block aspect-[4/3] w-full overflow-hidden bg-ink-50">
         <Cover p={p} />
         {p.origin === "original" && <OriginalMark className="absolute left-2 top-2 shadow-sm" />}
+        {p.delivery === "physical" && <span className="absolute bottom-2 left-2 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#1c2b3a] shadow-sm">{p.stock ? "Printed" : "Printed, sold out"}</span>}
       </span>
       <span className="flex flex-1 flex-col p-4">
         <span className="line-clamp-2 font-semibold text-ink-900 group-hover:text-brand-600">{p.title}</span>

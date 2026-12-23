@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { db } from "@/db";
 import { getCurrentUser, loadAdminPermissions } from "@/lib/auth";
 import type { FileKind } from "@/lib/product-files";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { checkbox, type AdminFormResult } from "@/server/admin-form";
-import { productForFiles } from "@/server/product-access";
+import { productForDelivery, productForFiles } from "@/server/product-access";
+import { markArrived, markSent, saveDeliveryTerms } from "@/server/deliveries";
 import { attachUpload, removeFile } from "@/server/product-files";
 import { buyProduct, openIssue, reviewProduct, type IssueKind } from "@/server/product-orders";
 import { idField, productFields } from "@/server/product-schema";
@@ -105,10 +107,35 @@ export async function deleteProductAction(_p: AdminFormResult, fd: FormData): R 
 /* ---- Buying ---- */
 
 export async function buyAction(_p: AdminFormResult, fd: FormData): R {
-  return userForm(z.object({ productId: idField, useCredits: checkbox, terms: checkbox }), fd, async (u, d) => {
+  return userForm(z.object({ productId: idField, useCredits: checkbox, terms: checkbox, quantity: z.coerce.number().int().default(1), name: z.string().max(200).default(""), phone: z.string().max(40).default(""), address: z.string().max(600).default(""), state: z.string().max(60).default(""), note: z.string().max(400).default("") }), fd, async (u, d) => {
     if (!d.terms) return fail("Please accept the buying terms first.");
-    const { order, payment } = await buyProduct(u.id, d.productId, { useCredits: d.useCredits });
+    const { order, payment } = await buyProduct(u.id, d.productId, { useCredits: d.useCredits, quantity: d.quantity, address: { name: d.name, phone: d.phone, address: d.address, state: d.state, note: d.note } });
     return succeed({ redirectTo: payment ? `/pay/${payment.id}` : `/library/${order.id}` });
+  });
+}
+/* ---- Printed orders ---- */
+
+export async function deliveryTermsAction(_p: AdminFormResult, fd: FormData): R {
+  return userForm(z.object({ id: idField, stock: z.coerce.number({ message: "Enter how many copies you have." }).int("Enter a whole number."), was: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().int().nullable()), deliveryFeeNgn: z.string().trim().regex(/^\d{0,6}(\.\d{1,2})?$/, "Enter the delivery cost in naira, or 0."), deliveryNote: z.string().max(400).default("") }), fd, async (u, d) => {
+    const p = await productForDelivery(u, d.id);
+    await db.transaction((tx) => saveDeliveryTerms(tx, p, d));
+    shop(p.id);
+    return "Saved. Buyers see it now.";
+  });
+}
+export async function markSentAction(_p: AdminFormResult, fd: FormData): R {
+  return userForm(z.object({ orderId: idField, courier: z.string().max(400).default("") }), fd, async (u, d) => {
+    await markSent(u, d.orderId, d.courier);
+    revalidatePath("/tutor/marketplace", "layout");
+    revalidatePath("/admin/marketplace", "layout");
+    return "Saved. The buyer has been told.";
+  });
+}
+export async function markArrivedAction(_p: AdminFormResult, fd: FormData): R {
+  return userForm(z.object({ orderId: idField }), fd, async (u, d) => {
+    await markArrived(u.id, d.orderId);
+    revalidatePath(`/library/${d.orderId}`);
+    return "Thank you. You can write a review now.";
   });
 }
 export async function reviewProductAction(_p: AdminFormResult, fd: FormData): R {

@@ -12,7 +12,8 @@ import { flutterwaveConfigured } from "@/server/flutterwave";
 import { productQuote } from "@/server/product-orders";
 import { productPage } from "@/server/products";
 import { PUBLISHING_LABEL } from "@/server/originals";
-import { levelLabel } from "@/server/reference";
+import { MAX_COPIES } from "@/server/deliveries";
+import { levelLabel, listStates } from "@/server/reference";
 import { BuyForm } from "./buy-form";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,8 @@ export default async function MaterialPage({ params }: PageProps<"/materials/[id
   if (!d) notFound();
   const { p } = d;
   const original = p.origin === "original";
-  const [quote, access, s] = await Promise.all([productQuote(user?.id ?? null, p), user ? can(user.id, "marketplace.buy") : null, getSettings(["marketplace.refund_days", "originals.imprint"])]);
+  const printed = p.delivery === "physical";
+  const [quote, access, s, states] = await Promise.all([productQuote(user?.id ?? null, p), user ? can(user.id, "marketplace.buy") : null, getSettings(["marketplace.refund_days", "originals.imprint"]), printed ? listStates() : []]);
   const mine = user && p.sellerId === user.id;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
@@ -54,25 +56,29 @@ export default async function MaterialPage({ params }: PageProps<"/materials/[id
           <p className="mt-1 text-sm text-ink-500">{[d.category, d.subject, d.exam, d.level && levelLabel(d.level), d.length].filter(Boolean).join(" · ")}</p>
 
           <div className="tl-card mt-5 p-5">
-            <p className="text-3xl font-bold text-ink-900">{priceLabel(d.priceNgn)}</p>
-            {d.orderId ? (
+            <p className="text-3xl font-bold text-ink-900">{priceLabel(d.priceNgn)}{printed && <span className="ml-2 text-base font-normal text-ink-600">{Number(p.deliveryFeeNgn) ? `+ ${formatNgn(p.deliveryFeeNgn)} delivery` : "free delivery"}</span>}</p>
+            {printed && <p className="mt-1 text-sm text-ink-600">Printed, sent to your address. {p.deliveryNote}</p>}
+            {printed && d.orderId && <p className="mt-2 text-sm"><Link href={`/library/${d.orderId}`} className="text-brand-600 hover:underline">See your last order</Link></p>}
+            {d.orderId && !printed ? (
               <div className="mt-3"><p className="mb-3 text-sm text-success-600">You have this.</p><ButtonLink href={`/library/${d.orderId}`}>Open in My Library</ButtonLink></div>
             ) : mine ? (
               <p className="mt-2 text-sm text-ink-600">This is your product. <Link href={`/tutor/marketplace/${p.id}`} className="text-brand-600 hover:underline">Manage it</Link></p>
             ) : !user ? (
               <div className="mt-4"><ButtonLink href={`/login?next=/materials/${p.id}`}>Sign in to {Number(d.priceNgn) ? "buy" : "get it"}</ButtonLink></div>
+            ) : printed && !p.stock ? (
+              <Alert tone="info" className="mt-4">Sold out for now.</Alert>
             ) : !access!.ok ? (
               <Alert tone="info" title="Verification needed" className="mt-4">{access!.message} <Link href="/verify" className="font-semibold underline">Verify now</Link></Alert>
             ) : toKobo(d.priceNgn) > 0n && !flutterwaveConfigured() ? (
               <Alert tone="warning" className="mt-4">Payments are not set up on this site yet.</Alert>
             ) : (
-              <BuyForm productId={p.id} free={toKobo(d.priceNgn) === 0n} credit={toKobo(quote.credit) > 0n ? { use: formatNgn(quote.credit), due: formatNgn(quote.due), balance: Number(quote.balance).toLocaleString("en-NG") } : null} price={formatNgn(d.priceNgn)} refundDays={s["marketplace.refund_days"]} />
+              <BuyForm productId={p.id} priceNgn={d.priceNgn} balance={quote.balance} pct={quote.pct} printed={printed ? { feeNgn: p.deliveryFeeNgn, max: Math.min(MAX_COPIES, p.stock ?? 0), states: states.map((x) => x.name), name: user.fullName, phone: user.phone ?? "", original } : null} refundDays={s["marketplace.refund_days"]} />
             )}
           </div>
 
           <div className="mt-6 whitespace-pre-line text-ink-800">{p.description}</div>
 
-          <h2 className="mt-8 text-lg font-bold text-ink-900">What you get</h2>
+          {(d.files.length > 0 || !printed) && <h2 className="mt-8 text-lg font-bold text-ink-900">{printed ? "Files that come with it" : "What you get"}</h2>}
           <ul className="mt-2 divide-y divide-ink-100 text-sm">
             {d.files.map((f) => (
               <li key={f.id} className="flex justify-between gap-3 py-2.5"><span className="min-w-0 truncate font-medium text-ink-900">{f.title}</span><span className="shrink-0 text-ink-500">{typeLabel(f.contentType)}{f.pages ? `, ${f.pages} pages` : ""} · {sizeLabel(f.sizeBytes)}</span></li>

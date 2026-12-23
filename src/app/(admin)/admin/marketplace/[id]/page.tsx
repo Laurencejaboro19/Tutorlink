@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/time";
 import { decideProductAction, moderateProductAction, moderateReviewAction } from "@/server/marketplace-admin-actions";
 import { reviewsForStaff } from "@/server/product-orders";
 import { PRODUCT_STATUS, sellerState, staffProduct } from "@/server/products";
+import { SCAN_LABELS } from "@/server/scanning";
 import { levelLabel } from "@/server/reference";
 import { AdminForm } from "../../_components/forms";
 import { DL } from "../../_components/table";
@@ -33,14 +34,14 @@ export default async function AdminProductPage({ params }: PageProps<"/admin/mar
         <div className="space-y-6">
           <Card className="p-5">
             <div className="mb-4 flex gap-4"><div className="aspect-[3/4] w-28 shrink-0 overflow-hidden rounded-[var(--radius-md)] [&_span]:!text-[10px]"><Cover p={{ ...p, ...shown, category: d.category }} className="!p-2" /></div><p className="whitespace-pre-line text-sm text-ink-800">{shown.description}</p></div>
-            <DL items={[{ label: "Seller", value: <Link href={`/admin/users/${p.sellerId}`} className="text-brand-600 hover:underline">{d.seller}</Link> }, { label: "Can sell now", value: state.canSell ? "Yes" : `No. ${state.reason}` }, { label: "Price", value: priceLabel(p.priceNgn) }, { label: "Kind", value: d.category }, { label: "Subject and level", value: [d.subject, d.exam, shown.level && levelLabel(shown.level)].filter(Boolean).join(" · ") || null }, { label: "Sold", value: String(d.sold) }]} />
+            <DL items={[{ label: "Seller", value: <Link href={`/admin/users/${p.sellerId}`} className="text-brand-600 hover:underline">{d.seller}</Link> }, { label: "Can sell now", value: state.canSell ? "Yes" : `No. ${state.reason}` }, { label: "Price", value: priceLabel(p.priceNgn) }, { label: "Kind", value: d.category }, ...(p.delivery === "physical" ? [{ label: "Printed", value: `${p.stock ?? 0} copies, delivery ${Number(p.deliveryFeeNgn) ? priceLabel(p.deliveryFeeNgn) : "free"}. ${p.deliveryNote}` }] : []), { label: "Subject and level", value: [d.subject, d.exam, shown.level && levelLabel(shown.level)].filter(Boolean).join(" · ") || null }, { label: "Sold", value: String(d.sold) }]} />
             {p.revision?.notes && <p className="mt-4 text-sm"><strong>What is new:</strong> {p.revision.notes}</p>}
           </Card>
           <Card>
-            <CardHeader title="Files" description="Open each one before you decide. The checks here cannot find viruses or copied work." />
+            <CardHeader title="Files" description="Open each one before you decide. The checks here cannot find copied work, and find viruses only while the scanning service is on." />
             <ul className="divide-y divide-ink-100">
               {files.filter((f) => f.kind !== "rights").map((f) => (
-                <li key={f.id} className="px-5 py-3 text-sm"><a href={`/api/products/files/${f.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">{f.title}</a> <span className="text-ink-500">{f.kind === "preview" ? "Preview · " : ""}{typeLabel(f.contentType)}{f.pages ? `, ${f.pages} pages` : ""} · {sizeLabel(f.sizeBytes)}{f.addedIn > p.liveVersion && p.liveVersion ? " · new" : ""}</span>{f.warnings.map((w) => <p key={w} className="text-warning-600">{w}</p>)}</li>
+                <li key={f.id} className="px-5 py-3 text-sm"><a href={f.contentType === "application/zip" ? `/play/review/${f.id}` : `/api/products/files/${f.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">{f.title}</a> <span className="text-ink-500">{f.kind === "preview" ? "Preview · " : ""}{typeLabel(f.contentType)}{f.pages ? `, ${f.pages} pages` : ""} · {sizeLabel(f.sizeBytes)}{f.addedIn > p.liveVersion && p.liveVersion ? " · new" : ""}</span>{SCAN_LABELS[f.scanStatus] && <p className="text-ink-500">{SCAN_LABELS[f.scanStatus]}</p>}{f.warnings.map((w) => <p key={w} className="text-warning-600">{w}</p>)}</li>
               ))}
             </ul>
           </Card>

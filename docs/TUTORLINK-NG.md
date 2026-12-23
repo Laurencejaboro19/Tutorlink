@@ -93,9 +93,17 @@ Code: `src/server/services.ts` (what exists, on or off, call log), `src/server/p
 - Sales use the same payments, commission, ledger, refund and payout tables as sessions.
   An earning can be withdrawn after `marketplace.hold_days`, later while a problem is open.
 - Files are private. A download needs the buyer's session and a link signed for that buyer, which runs
-  out after 10 minutes (4 hours for watching). PDFs carry the buyer's name and order number. Office
-  files, audio and video are not watermarked.
-- There is no virus scanner. Types and contents are checked, and a person opens each file before approval.
+  out after 10 minutes (4 hours for watching).
+- Every file a buyer opens or downloads carries their name and order number (`src/lib/file-marks.ts`):
+  PDFs on each page, Word, PowerPoint, Excel and e-books in a visible line, pictures, audio and video
+  inside the file. The on-page video player also shows the name. It names the source of a shared copy;
+  it does not stop copying.
+- Interactive packages (`src/lib/web-package.ts`): a ZIP with an `index.html`, up to 25 MB. It runs at
+  `/play/...` in a frame with no session, no access to our pages and no connection to other sites.
+- Printed goods (`src/server/deliveries.ts`): copies are set aside at checkout, the seller enters the
+  courier, the buyer confirms arrival (or it counts as arrived after `marketplace.arrive_days`), and only
+  then do the hold days start. No commission on the delivery cost. Addresses are erased after 90 days.
+- Types and contents are checked, a virus scan runs when that service is on, and a person opens each file before approval.
 - An Original cannot be published until its rights are on record. A commissioned work needs the signed
   transfer or licence uploaded. Paying for it is not enough.
 - Payment tests use a stand-in. Never point them at the live key.
