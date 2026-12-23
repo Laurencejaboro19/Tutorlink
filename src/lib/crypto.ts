@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 
 /**
  * AES-256-GCM encryption for small secrets at rest (e.g. bank account numbers).
@@ -34,4 +34,9 @@ export function decryptSecret(payload: string): string {
   const decipher = createDecipheriv("aes-256-gcm", key(), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+}
+
+/** Keyed one-way hash (HMAC) for comparing or signing values without storing them. `scope` keeps uses apart. */
+export function keyedHash(scope: string, value: string): string {
+  return createHmac("sha256", key()).update(`${scope}:${value}`).digest("hex");
 }

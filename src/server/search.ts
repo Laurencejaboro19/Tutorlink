@@ -3,6 +3,7 @@ import { inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { lgas, states, subjects, tutorServiceAreas, tutorSubjects } from "@/db/schema";
 import type { Ngn } from "@/lib/money";
+import { tutorAvailableSql } from "@/server/access";
 
 /**
  * Tutor discovery.
@@ -78,7 +79,7 @@ function packageFilters(p: SearchParams): SQL {
 }
 
 function tutorFilters(p: SearchParams): SQL {
-  const parts: SQL[] = [sql`tp.is_listed = true`, sql`u.status = 'active'`, sql`u.deleted_at is null`];
+  const parts: SQL[] = [sql`tp.is_listed = true`, sql`u.status = 'active'`, sql`u.deleted_at is null`, tutorAvailableSql(sql`tp.user_id`)];
   parts.push(sql`exists (select 1 from packages p where p.tutor_id = tp.user_id and ${packageFilters(p)})`);
   if (p.verified) parts.push(sql`tp.identity_status = 'verified'`);
   if (p.minRating && p.minRating > 0) parts.push(sql`tp.rating_avg >= ${p.minRating} and tp.rating_count > 0`);

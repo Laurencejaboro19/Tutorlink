@@ -18,6 +18,7 @@ import { assertFeature } from "@/lib/features";
 import { notify } from "@/lib/notify";
 import { ADMIN_ROLE_LABELS, PERMISSIONS, type AdminRole, type Permission } from "@/lib/permissions";
 import { DomainError } from "@/lib/result";
+import { assertCan } from "@/server/access";
 import { setSetting, type SettingKey } from "@/lib/settings";
 import { addDays } from "@/lib/time";
 import { requirePermission, setAdminRole, type AdminActor } from "./admin";
@@ -328,6 +329,7 @@ export async function redeemPremiumCode(userId: string, rawCode: string) {
   await assertFeature("premium");
   const code = rawCode.trim().toUpperCase();
   if (!/^TLNG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new DomainError("That doesn't look like an activation code (TLNG-XXXX-XXXX-XXXX).");
+  await assertCan(userId, "package.select_plan");
   return db.transaction(async (tx) => {
     const tp = await tx.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, userId) });
     if (!tp) throw new DomainError("Activation codes are for tutor plans. Add the tutor role first.");

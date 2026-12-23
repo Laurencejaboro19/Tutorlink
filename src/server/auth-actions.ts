@@ -12,6 +12,7 @@ import { appUrl, sendEmail } from "@/lib/email";
 import { APP_NAME, supportContactText } from "@/lib/brand";
 import { escapeHtml } from "@/lib/email-templates";
 import { rateLimit } from "@/lib/rate-limit";
+import { syncVerification } from "@/server/access";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema, safeRedirectPath } from "@/lib/validation";
 import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
@@ -165,6 +166,7 @@ export async function verifyEmailToken(token: string): Promise<{ ok: boolean; me
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId));
+    await syncVerification(tx, userId, { actorId: userId });
     await audit({ actorId: userId, action: "auth.email_verified", targetType: "user", targetId: userId }, tx);
   });
   await onReferredUserVerified(userId);

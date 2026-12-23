@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import { addDays } from "@/lib/time";
+import { assertCan } from "./access";
 import { createPaymentIntent } from "./payments";
 import { getActiveSubscription, getPlan, type PlanCode } from "./plans";
 import { onTutorPaidUpgrade } from "./referrals";
@@ -22,6 +23,7 @@ import { assertFeature } from "@/lib/features";
 export async function startPaidSubscription(tutorId: string, planCode: Exclude<PlanCode, "free">) {
   await assertFeature("premium");
   await assertFeature("payments");
+  await assertCan(tutorId, "package.select_plan");
   const plan = await getPlan(planCode);
   const profile = await db.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, tutorId) });
   if (!profile) throw new DomainError("Tutor profile not found.");

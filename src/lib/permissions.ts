@@ -29,6 +29,8 @@ export const PERMISSIONS = {
   "users.notes": "Add internal notes and flag suspicious accounts",
   "users.roles": "Add student or tutor roles to accounts",
   "verification.review": "Review identity and qualification verification",
+  "verification.suspend": "Suspend and reinstate a person's verification",
+  "verification.configure": "Change which checks and features need verification",
   "documents.view": "Open private identity and qualification documents",
   "bookings.oversee": "Resolve disputes and cancel bookings",
   "bookings.notes": "Add notes to bookings",
@@ -58,7 +60,7 @@ export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
 
 /** Permissions that also require a fresh two-step (TOTP) confirmation in this session. */
-export const STEP_UP_PERMISSIONS: Permission[] = ["admins.manage", "emergency.control", "settings.manage", "plans.configure"];
+export const STEP_UP_PERMISSIONS: Permission[] = ["admins.manage", "emergency.control", "settings.manage", "plans.configure", "verification.configure"];
 
 const ROLE_PERMISSIONS: Record<Exclude<AdminRole, "super">, Permission[]> = {
   admin: [
@@ -67,6 +69,7 @@ const ROLE_PERMISSIONS: Record<Exclude<AdminRole, "super">, Permission[]> = {
     "users.notes",
     "users.roles",
     "verification.review",
+    "verification.suspend",
     "documents.view",
     "bookings.oversee",
     "bookings.notes",
@@ -84,7 +87,7 @@ const ROLE_PERMISSIONS: Record<Exclude<AdminRole, "super">, Permission[]> = {
   finance: ["users.view", "users.notes", "bookings.notes", "finance.payments", "finance.refunds", "finance.payouts", "finance.rewards", "credits.adjust", "subscriptions.manage", "premium.grant", "analytics.view", "audit.view"],
   support: ["users.view", "users.notes", "bookings.notes", "support.handle"],
   security: ["users.view", "users.notes", "users.moderate", "security.monitor", "security.sessions", "audit.view"],
-  verification: ["users.view", "users.notes", "verification.review", "documents.view"],
+  verification: ["users.view", "users.notes", "verification.review", "verification.suspend", "documents.view"],
   content: ["users.view", "courses.manage", "content.moderate"],
   analyst: ["users.view", "analytics.view"],
 };

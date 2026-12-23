@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { asMember } from "@/db/member";
 import { db, type Tx } from "@/db";
 import { documents } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -227,7 +228,7 @@ export async function openDocumentForViewer(documentId: string, viewer: Viewer):
 /** Live documents for one owner, newest first. Metadata only. */
 export async function listDocuments(ownerId: string, kind?: DocumentKind): Promise<DocumentMeta[]> {
   const where = kind ? and(eq(documents.ownerId, ownerId), eq(documents.kind, kind), isNull(documents.deletedAt)) : and(eq(documents.ownerId, ownerId), isNull(documents.deletedAt));
-  return db.select(metaColumns).from(documents).where(where).orderBy(desc(documents.createdAt));
+  return asMember(ownerId, (tx) => tx.select(metaColumns).from(documents).where(where).orderBy(desc(documents.createdAt)));
 }
 
 /* ------------------------------------------------------------------ */

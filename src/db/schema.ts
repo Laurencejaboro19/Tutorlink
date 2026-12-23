@@ -1306,6 +1306,7 @@ export const verificationRequests = pgTable(
     documentType: varchar("document_type", { length: 30 }),
     documentNumberEnc: text("document_number_enc"),
     documentNumberLast4: varchar("document_number_last4", { length: 4 }),
+    documentNumberHash: varchar("document_number_hash", { length: 64 }), // keyed hash, only to spot one document on two accounts
     documentDocId: uuid("document_doc_id"),
     challengeNonce: varchar("challenge_nonce", { length: 64 }),
     challengeSteps: text("challenge_steps").array(),
@@ -1321,10 +1322,113 @@ export const verificationRequests = pgTable(
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     evidencePurgedAt: timestamp("evidence_purged_at", { withTimezone: true }),
+    // Liveness is recorded apart from identity: a passed camera check never verifies anyone by itself.
+    livenessStatus: varchar("liveness_status", { length: 12 }).notNull().default("not_run"), // not_run | captured | passed | failed
+    livenessMethod: varchar("liveness_method", { length: 30 }), // manual_frames | mediapipe_active | a provider name
+    livenessEvidence: jsonb("liveness_evidence"), // step timeline and capture signals (no biometric template)
+    faceMatchStatus: varchar("face_match_status", { length: 20 }).notNull().default("not_run"), // not_run | reviewer_match | reviewer_mismatch | provider_match | provider_mismatch
+    faceMatchScore: numeric("face_match_score", { precision: 5, scale: 2 }),
+    consentVersion: varchar("consent_version", { length: 20 }),
+    consentAt: timestamp("consent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("verification_requests_status_idx").on(t.status, t.createdAt), index("verification_requests_user_idx").on(t.userId, t.kind)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Central verification: who may use which privileged feature          */
+/* ------------------------------------------------------------------ */
+
+export const verifyRoleEnum = pgEnum("verify_role", ["tutor", "student", "guardian"]);
+export const accessStatusEnum = pgEnum("access_status", ["not_started", "pending", "under_review", "needs_info", "approved", "rejected", "suspended", "expired"]);
+
+/**
+ * One row per person per role: the single answer to "is this tutor / student / guardian
+ * verified?". server/access.ts reads it before every privileged operation and database
+ * triggers (drizzle/0010) read the same row, so an API call that skips the app code is
+ * refused too. Rows are written only by server/access.ts.
+ */
+export const verificationProfiles = pgTable(
+  "verification_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: verifyRoleEnum("role").notNull(),
+    status: accessStatusEnum("status").notNull().default("not_started"),
+    reason: text("reason"), // shown to the person when something needs doing
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvedBy: uuid("approved_by"), // null = approved by rule (no admin approval required)
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+    suspendedBy: uuid("suspended_by"),
+    // A reviewer decided this role by hand; it stands until the person sends something newer.
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    // The system unlisted this tutor on suspension/expiry and should relist them on reinstatement.
+    relistOnReinstate: boolean("relist_on_reinstate").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("verification_profiles_uq").on(t.userId, t.role), index("verification_profiles_status_idx").on(t.status, t.updatedAt)],
+);
+
+/** Append-only history of every verification status change. */
+export const verificationEvents = pgTable(
+  "verification_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: verifyRoleEnum("role").notNull(),
+    fromStatus: accessStatusEnum("from_status"),
+    toStatus: accessStatusEnum("to_status").notNull(),
+    actorId: uuid("actor_id"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("verification_events_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** Which checks each role must pass. Seeded by migration, edited by the Super Admin. */
+export const verificationRoleRequirements = pgTable(
+  "verification_role_requirements",
+  {
+    role: verifyRoleEnum("role").notNull(),
+    component: varchar("component", { length: 20 }).notNull(), // email | phone | identity | liveness | qualification | admin_approval
+    required: boolean("required").notNull(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.role, t.component] })],
+);
+
+/** Which features need verification: none | actor (the person acting) | both (both parties). */
+export const verificationFeatureRules = pgTable("verification_feature_rules", {
+  feature: varchar("feature", { length: 40 }).primaryKey(),
+  requirement: varchar("requirement", { length: 10 }).notNull(),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A guardian's consent for a ward to be taught through the platform. Withdrawal keeps the row. */
+export const guardianConsents = pgTable(
+  "guardian_consents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    learnerId: uuid("learner_id")
+      .notNull()
+      .references(() => learners.id, { onDelete: "cascade" }),
+    guardianId: uuid("guardian_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    version: varchar("version", { length: 20 }).notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("guardian_consents_active_uq").on(t.learnerId, t.guardianId).where(sql`withdrawn_at is null`)],
 );
 
 /* ------------------------------------------------------------------ */

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Alert, Badge, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
+import { VerifyPrompt } from "@/components/verification";
+import { can } from "@/server/access";
 import { formatNgn } from "@/lib/money";
 import { listTutorPackages, PACKAGE_STATUS } from "@/server/packages";
 import { canPublishAnotherPackage, getActivePlan } from "@/server/plans";
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PackagesPage() {
   const user = await requireTutor();
-  const [rows, cap, { plan }] = await Promise.all([listTutorPackages(user.id), canPublishAnotherPackage(user.id), getActivePlan(user.id)]);
+  const [rows, cap, { plan }, access] = await Promise.all([listTutorPackages(user.id), canPublishAnotherPackage(user.id), getActivePlan(user.id), can(user.id, "package.publish")]);
   const active = rows.filter((r) => r.pkg.status !== "archived");
   const archived = rows.filter((r) => r.pkg.status === "archived");
   return (
@@ -38,7 +40,12 @@ export default async function PackagesPage() {
           </>
         )}
       </Alert>
-      {active.length === 0 ? (
+      {!access.ok && (
+        <div className="mb-5">
+          <VerifyPrompt title="Publishing opens after verification" message={access.message} />
+        </div>
+      )}
+      {!access.ok && active.length === 0 ? null : active.length === 0 ? (
         <EmptyState
           title="No packages yet"
           description="Create your first package: a subject, level, price and what the student will achieve."

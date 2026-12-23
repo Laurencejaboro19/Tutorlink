@@ -45,3 +45,6 @@ next-env.d.ts
 
 # private document uploads (local filesystem fallback)
 .uploads
+
+# Copied from node_modules at build time (scripts/vision-assets.mjs)
+/public/vision/wasm/

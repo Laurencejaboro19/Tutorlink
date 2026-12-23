@@ -99,6 +99,12 @@ export const TYPE_CATEGORIES: Readonly<Record<string, CategoryKey>> = {
   "account.admin": "account",
   "verification.identity": "account",
   "verification.qualification": "account",
+  "verification.decided": "account",
+  "verification.approved": "account",
+  "verification.needs_info": "account",
+  "verification.suspended": "account",
+  "verification.expired": "account",
+  "verification.expiring": "account",
 
   // rewards — referrals, leaderboards, reward decisions
   "referral.milestone": "rewards",

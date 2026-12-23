@@ -64,6 +64,20 @@
       "when": 1797797311021,
       "tag": "0008_chat_offers_support",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798019473734,
+      "tag": "0009_central_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798019512049,
+      "tag": "0010_verification_guards",
+      "breakpoints": true
     }
   ]
 }

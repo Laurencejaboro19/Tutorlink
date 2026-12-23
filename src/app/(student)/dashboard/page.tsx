@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/components/ui";
+import { VerificationCards } from "@/components/verification";
 import { requireStudent } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { formatDateTime, relativeDays } from "@/lib/time";
@@ -7,13 +8,14 @@ import { countStudentBookings, nextSession } from "@/server/booking-queries";
 import { creditBalance } from "@/server/credits";
 import { unreadCount } from "@/server/chat";
 import { listWards } from "@/server/learners";
+import { verificationState } from "@/server/access";
 
 export const metadata = { title: "Student overview" };
 export const dynamic = "force-dynamic";
 
 export default async function StudentDashboardPage() {
   const user = await requireStudent();
-  const [next, counts, credits, unread, wards] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), user.isGuardian ? listWards(user.id) : Promise.resolve([])]);
+  const [next, counts, credits, unread, wards, verification] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), user.isGuardian ? listWards(user.id) : Promise.resolve([]), verificationState(user)]);
   const first = user.displayName ?? user.fullName.split(" ")[0];
   const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -29,6 +31,8 @@ export default async function StudentDashboardPage() {
           </Link>
         }
       />
+      {/* A parent only needs the guardian check; it covers booking for themselves too. */}
+      <VerificationCards states={verification} only={user.isGuardian ? ["guardian"] : ["student"]} className="mb-6" />
       {(unread > 0 || wards.length > 0) && (
         <div className="mb-4 flex flex-wrap gap-2">
           {unread > 0 && (

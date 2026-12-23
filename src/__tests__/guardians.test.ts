@@ -6,7 +6,7 @@ import { createUser, truncateAll } from "./setup";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("frame body")]);
 const PDF = Buffer.from("%PDF-1.7\nid\n%%EOF\n");
-const jpeg = (n: string) => new File([new Uint8Array(JPEG)], n, { type: "image/jpeg" });
+const jpeg = (n: string) => new File([new Uint8Array(JPEG), new TextEncoder().encode(`${n}${Math.random()}`)], n, { type: "image/jpeg" });
 const pdf = (n = "id.pdf") => new File([new Uint8Array(PDF)], n, { type: "application/pdf" });
 
 async function svc() {
@@ -84,6 +84,11 @@ describe("learners and guardians", () => {
   });
 });
 
+/** Pretend the camera steps were issued half a minute ago. */
+async function ageChallenge(id: string) {
+  await db.update(schema.verificationRequests).set({ challengeIssuedAt: new Date(Date.now() - 30_000) }).where(eq(schema.verificationRequests.id, id));
+}
+
 describe("identity verification", () => {
   it("validates document numbers", async () => {
     const s = await svc();
@@ -112,6 +117,9 @@ describe("identity verification", () => {
     const reviewer = await createUser({ adminRole: "verification" });
     const ch = await s.startIdentityCheck({ id: tutor.id, isTutor: true, isGuardian: false }, "tutor");
     expect(ch.steps).toHaveLength(4);
+    // Answers sent seconds after the steps were issued are too quick to be a person.
+    await expect(s.submitIdentityCheck(tutor.id, { requestId: ch.id, nonce: ch.nonce, documentType: "nin", documentNumber: "12345678901", documentFile: pdf(), frames: ch.steps.map((_, i) => jpeg(`f${i}.jpg`)) })).rejects.toThrow(/too quick/);
+    await ageChallenge(ch.id);
     // A wrong nonce is refused.
     await expect(s.submitIdentityCheck(tutor.id, { requestId: ch.id, nonce: "wrong-nonce-value", documentType: "nin", documentNumber: "12345678901", documentFile: pdf(), frames: ch.steps.map((_, i) => jpeg(`f${i}.jpg`)) })).rejects.toThrow(/expired/);
     // Missing frames are refused.
@@ -133,13 +141,36 @@ describe("identity verification", () => {
     await expect(s.decideVerification({ id: tutor.id, adminRole: "verification" }, ch.id, "verified", "")).rejects.toThrow(/own/);
     await expect(s.decideVerification({ id: reviewer.id, adminRole: "finance" }, ch.id, "verified", "")).rejects.toThrow();
     expect(await s.revealDocumentNumber(actor, ch.id)).toBe("12345678901");
-    await s.decideVerification(actor, ch.id, "verified", "");
+    // The reviewer must say what they concluded about the camera steps.
+    await expect(s.decideVerification(actor, ch.id, "verified", "")).rejects.toThrow();
+    await s.decideVerification(actor, ch.id, "verified", "", { liveness: "passed" });
     const status = await s.identityStatusFor(tutor.id);
     expect(status.status).toBe("verified");
     const tp = await db.query.tutorProfiles.findFirst({ where: eq(schema.tutorProfiles.userId, tutor.id) });
     expect(tp?.identityStatus).toBe("verified");
     const audits = await db.select().from(schema.auditLogs).where(and(eq(schema.auditLogs.targetId, ch.id)));
     expect(audits.map((a) => a.action)).toEqual(expect.arrayContaining(["verification.submitted", "verification.number_revealed", "verification.verified"]));
+  });
+
+  it("a student needs no camera, and one decision with final approval opens access", async () => {
+    const s = await svc();
+    const { isVerified } = await import("@/server/access");
+    const u = await createUser({ roles: ["student"], unverified: true });
+    const reviewer = await createUser({ adminRole: "verification" });
+    const ch = await s.startIdentityCheck({ id: u.id, isTutor: false, isGuardian: false }, "student");
+    expect(ch.steps).toHaveLength(0);
+    await s.submitIdentityCheck(u.id, { requestId: ch.id, nonce: ch.nonce, documentType: "passport", documentNumber: "A12345678", documentFile: pdf(), frames: [] });
+    expect(await isVerified(u.id, ["student"])).toBe(false);
+    const r = await s.decideVerification({ id: reviewer.id, adminRole: "verification" }, ch.id, "verified", "", { finalApproval: true });
+    expect(r.approvedRoles).toEqual(["student"]);
+    expect(await isVerified(u.id, ["student"])).toBe(true);
+    // The same document on another account is shown to the reviewer.
+    const v = await createUser({ roles: ["student"], unverified: true });
+    const ch2 = await s.startIdentityCheck({ id: v.id, isTutor: false, isGuardian: false }, "student");
+    await s.submitIdentityCheck(v.id, { requestId: ch2.id, nonce: ch2.nonce, documentType: "passport", documentNumber: "A12345678", documentFile: pdf(), frames: [] });
+    const [one, two] = await db.select({ h: schema.verificationRequests.documentNumberHash }).from(schema.verificationRequests).where(eq(schema.verificationRequests.kind, "identity"));
+    expect(one.h).toBeTruthy();
+    expect(one.h).toBe(two.h);
   });
 
   it("refuses identity checks for a learner under 18", async () => {
@@ -161,8 +192,9 @@ describe("identity verification", () => {
     expect(link.authority).toBe("verified");
 
     // Purge: an identity case decided 31 days ago loses its frames.
-    const u = await createUser({ roles: ["student"] });
-    const ch = await s.startIdentityCheck({ id: u.id, isTutor: false, isGuardian: false }, "student");
+    const u = await createUser({ isStudent: true });
+    const ch = await s.startIdentityCheck({ id: u.id, isTutor: false, isGuardian: true }, "guardian");
+    await ageChallenge(ch.id);
     await s.submitIdentityCheck(u.id, { requestId: ch.id, nonce: ch.nonce, documentType: "passport", documentNumber: "A12345678", documentFile: pdf(), frames: ch.steps.map((_, i) => jpeg(`f${i}.jpg`)) });
     await s.decideVerification({ id: reviewer.id, adminRole: "verification" }, ch.id, "rejected", "Document photo unreadable");
     await db.update(schema.verificationRequests).set({ decidedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(schema.verificationRequests.id, ch.id));

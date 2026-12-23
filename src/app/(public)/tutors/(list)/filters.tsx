@@ -38,7 +38,7 @@ export type FilterValues = {
  * Plain GET form: every filter becomes a URL search param so results are shareable and the
  * page stays server-rendered. Location selects are populated via /api/locations.
  */
-export function TutorFilters({ states, subjects, exams, values }: { states: Opt[]; subjects: (Opt & { category: string })[]; exams: Opt[]; values: FilterValues }) {
+export function TutorFilters({ states, subjects, exams, values, showAvailability }: { states: Opt[]; subjects: (Opt & { category: string })[]; exams: Opt[]; values: FilterValues; showAvailability: boolean }) {
   const [more, setMore] = useState(Boolean(values.exam || values.minPrice || values.maxPrice || values.minRating || values.verified || values.available !== undefined));
   const cats = Array.from(new Set(subjects.map((s) => s.category)));
   return (
@@ -127,6 +127,7 @@ export function TutorFilters({ states, subjects, exams, values }: { states: Opt[
             <option value="5">5 stars only</option>
           </Select>
         </Field>
+{showAvailability && (
         <Field label="Available on" name="available">
           <Select id="available" name="available" defaultValue={values.available ?? ""}>
             <option value="">Any day</option>
@@ -137,6 +138,7 @@ export function TutorFilters({ states, subjects, exams, values }: { states: Opt[
             ))}
           </Select>
         </Field>
+)}
         <div className="flex items-end pb-2">
           <Checkbox name="verified" value="1" defaultChecked={values.verified} label="Identity verified tutors only" />
         </div>

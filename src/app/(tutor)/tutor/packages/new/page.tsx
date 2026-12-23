@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { subjects, tutorProfiles, tutorSubjects } from "@/db/schema";
 import { Alert, Card, PageHeader, buttonClass } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
+import { VerifyPrompt } from "@/components/verification";
+import { can } from "@/server/access";
 import { listExams } from "@/server/reference";
 import { PackageForm } from "../package-form";
 
@@ -12,6 +14,15 @@ export const dynamic = "force-dynamic";
 
 export default async function NewPackagePage() {
   const user = await requireTutor();
+  const access = await can(user.id, "package.publish");
+  if (!access.ok) {
+    return (
+      <>
+        <PageHeader title="New package" />
+        <VerifyPrompt title="Packages open after verification" message={access.message} />
+      </>
+    );
+  }
   const [profile, mySubjects, exams] = await Promise.all([
     db.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, user.id) }),
     db.select({ id: subjects.id, name: subjects.name }).from(tutorSubjects).innerJoin(subjects, eq(subjects.id, tutorSubjects.subjectId)).where(eq(tutorSubjects.tutorId, user.id)).orderBy(asc(subjects.name)),

@@ -8,9 +8,9 @@ import { listDocuments, parseDocumentRef } from "@/server/documents";
 import { listProfilePhotos } from "@/server/profile-images";
 import { listExams, listSubjects } from "@/server/reference";
 import { getTutorProfile, IDENTITY_DOCUMENT_TYPES, listingRequirements, TEACHING_METHODS, VERIFICATION } from "@/server/tutor-profile";
-import { IdentityForm, ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton, ReplaceQualificationFileForm } from "./profile-forms";
+import { ListingToggle, ProfileForm, QualificationForm, RemoveQualificationButton, ReplaceQualificationFileForm } from "./profile-forms";
 
-export const metadata = { title: "Profile & verification" };
+export const metadata = { title: "Profile & documents" };
 export const dynamic = "force-dynamic";
 
 export default async function TutorProfilePage() {
@@ -36,7 +36,7 @@ export default async function TutorProfilePage() {
   return (
     <>
       <PageHeader
-        title="Profile & verification"
+        title="Profile & documents"
         description="What students see, plus the checks that unlock your listing."
         action={
           profile?.isListed ? (
@@ -88,7 +88,7 @@ export default async function TutorProfilePage() {
         </Card>
 
         <Card id="identity">
-          <CardHeader title="Identity verification" description="Required before you can be listed. Reviewed by our team, usually within 2 working days." action={<Badge tone={identity.tone}>{identity.label}</Badge>} />
+          <CardHeader title="Identity verification" description="A document and a short live camera check. Reviewed by our team, usually within 2 working days." action={<Badge tone={identity.tone}>{identity.label}</Badge>} />
           <div className="px-5 pb-5">
             {profile?.identityReviewNote && (profile.identityStatus === "rejected" || profile.identityStatus === "needs_info") && (
               <Alert tone="warning" title="Note from the review team" className="mb-4">
@@ -102,11 +102,13 @@ export default async function TutorProfilePage() {
               </div>
             )}
             {profile?.identityStatus === "verified" ? (
-              <p className="text-sm text-ink-700">Your identity is verified{docType ? ` (${docType})` : ""}. Thank you.</p>
+              <p className="text-sm text-ink-700">Your identity document is accepted{docType ? ` (${docType})` : ""}.</p>
             ) : profile?.identityStatus === "pending" ? (
               <p className="text-sm text-ink-700">Your {docType ?? "document"} details were submitted and are awaiting review. We will notify you when it is checked.</p>
             ) : (
-              <IdentityForm types={[...IDENTITY_DOCUMENT_TYPES]} hasDocument={!!identityDoc} storageNote={localStorageNote} />
+              <Link href="/verify" className={buttonClass("primary", "sm")}>
+                Verify your identity
+              </Link>
             )}
           </div>
         </Card>
@@ -150,7 +152,7 @@ export default async function TutorProfilePage() {
         </Card>
 
         <Card id="qualifications">
-          <CardHeader title="Qualifications" description="Degrees, teaching certificates and licences. Verified qualifications earn a badge and improve ranking." action={<Badge tone={qualification.tone}>{qualification.label}</Badge>} />
+          <CardHeader title="Qualifications" description="Degrees, teaching certificates and licences. At least one must be checked before you can teach here." action={<Badge tone={qualification.tone}>{qualification.label}</Badge>} />
           <div className="px-5 pb-5">
             {profile?.qualificationReviewNote && (
               <Alert tone="info" title="Note from the review team" className="mb-4">

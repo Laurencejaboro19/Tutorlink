@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { subjects, tutorProfiles, tutorSubjects, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth";
+import { syncVerification } from "@/server/access";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, phoneSchema } from "@/lib/validation";
 import { onOnboardingComplete } from "@/server/referrals";
@@ -58,6 +59,7 @@ export async function setRoleAction(_prev: R, formData: FormData): Promise<R> {
       if (isTutor) {
         await tx.insert(tutorProfiles).values({ userId: user.id }).onConflictDoNothing();
       }
+      await syncVerification(tx, user.id, { actorId: user.id });
       await audit({ actorId: user.id, action: "onboarding.role", targetType: "user", targetId: user.id, after: { role } }, tx);
     });
     return succeed({ redirectTo: user.onboardingStep === "complete" ? (isTutor ? "/tutor/profile" : isGuardian ? "/dashboard/learners" : "/dashboard") : "/onboarding" });

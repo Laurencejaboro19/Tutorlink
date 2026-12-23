@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { formatDateTime } from "@/lib/time";
 import { auditTrailFor } from "@/server/admin";
 import { ID_DOCUMENT_TYPES, STATUS_LABELS, STEP_LABELS, verificationCase, type CaptureCheck, type ChallengeStep, type IdDocumentType } from "@/server/verification";
+import type { LivenessEvidence } from "@/server/liveness";
 import { AuditTrail, DL } from "../../_components/table";
 import { DecisionForm, RevealNumber } from "./case-forms";
 
@@ -19,6 +20,9 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
   const r = c.request;
   const checks = (Array.isArray(r.captureChecks) ? r.captureChecks : []) as CaptureCheck[];
   const steps = r.challengeSteps ?? [];
+  const live = r.livenessEvidence as LivenessEvidence | null;
+  const camera = r.livenessStatus === "captured";
+  const canSuspend = admin.permissions.has("verification.suspend");
   const open = ["under_review", "processing", "needs_info"].includes(r.status);
   const own = r.userId === admin.id;
   const trail = await auditTrailFor("verification", r.id);
@@ -32,9 +36,19 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
       <PageHeader title={`${KIND_LABEL[r.kind]}: ${c.user?.fullName ?? "Unknown"}`} description={c.user?.email} action={<Badge tone={r.status === "verified" ? "success" : r.status === "rejected" ? "danger" : "info"}>{STATUS_LABELS[r.status]}</Badge>} />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
-          {r.kind === "identity" && (
+          {c.sameNumber.length > 0 && (
+            <Alert tone="danger" title="This document number is on another account">
+              {c.sameNumber.map((u) => (
+                <Link key={u.id} href={`/admin/users/${u.id}`} className="mr-3 font-semibold underline">
+                  {u.fullName}
+                </Link>
+              ))}
+              Find out why before you decide.
+            </Alert>
+          )}
+          {r.kind === "identity" && r.livenessStatus !== "not_run" && (
             <Card>
-              <CardHeader title="Camera pictures" description={r.evidencePurgedAt ? `Deleted ${formatDateTime(r.evidencePurgedAt)} under the 30-day rule.` : "Taken in this order. Check it is the same live person, moving as asked, and the same face as the document."} />
+              <CardHeader title="Camera pictures" description={r.evidencePurgedAt ? `Deleted ${formatDateTime(r.evidencePurgedAt)} under the retention rule.` : "Taken in this order. Check it is the same live person, moving as asked, and the same face as the document."} />
               <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-4">
                 {r.frameDocIds.map((docId, i) => {
                   const chk = checks[i];
@@ -57,6 +71,27 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
                   );
                 })}
               </div>
+              {live && (
+                <div className="border-t border-ink-100 px-5 py-4 text-sm text-ink-700">
+                  <p className="font-medium text-ink-900">{live.engine === "mediapipe" ? "Face tracker report" : "Simple pictures (no tracker)"}</p>
+                  {live.engine === "mediapipe" && (
+                    <p className="mt-1">
+                      {live.steps.filter((s) => s.auto).length} of {live.steps.length} movements seen automatically in {Math.round(live.totalMs / 1000)} s
+                      {live.depthSignal !== null ? `, face shape signal ${Math.round(live.depthSignal * 100)}%` : ""}.
+                    </p>
+                  )}
+                  {live.flags.length > 0 ? (
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-warning-600">
+                      {live.flags.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-ink-500">Nothing unusual reported.</p>
+                  )}
+                  <p className="mt-2 text-xs text-ink-500">This comes from the person&apos;s own device, so treat it as a hint and not as proof.</p>
+                </div>
+              )}
             </Card>
           )}
           <Card>
@@ -103,6 +138,8 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
                   { label: "Phone", value: c.user?.phone ?? "—" },
                   { label: "Joined", value: c.user ? formatDateTime(c.user.createdAt) : "—" },
                   { label: "Verifying as", value: r.roleContext },
+                  { label: "All their checks", value: <Link className="text-brand-600 hover:underline" href={`/admin/verification/people/${r.userId}`}>Open full verification</Link> },
+                  ...(r.consentAt ? [{ label: "Consent", value: `Given ${formatDateTime(r.consentAt)} (wording ${r.consentVersion})` }] : []),
                 ]}
               />
             </div>
@@ -112,8 +149,8 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
             <div className="px-5 pb-5">
               {own ? (
                 <Alert tone="warning">This is your own case. Another reviewer must decide it.</Alert>
-              ) : open || r.status === "verified" ? (
-                <DecisionForm id={r.id} canSuspendOnly={!open} />
+              ) : open || (r.status === "verified" && canSuspend) ? (
+                <DecisionForm id={r.id} canSuspendOnly={!open} camera={camera} canSuspend={canSuspend} identity={r.kind === "identity"} />
               ) : (
                 <p className="text-sm text-ink-600">This case is closed.</p>
               )}

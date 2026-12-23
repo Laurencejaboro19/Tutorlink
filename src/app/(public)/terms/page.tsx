@@ -17,6 +17,7 @@ export default function TermsPage() {
       <h2>Bookings and payments</h2>
       <ul>
         <li>Prices are set by tutors. The amount you pay is calculated on our servers at booking time and shown before checkout.</li>
+        <li>Registration gives basic access. Booking, messaging, publishing and other features open once your role is verified, and stop if a verification is suspended or expires. Sessions already paid for are not affected.</li>
         <li>Payments are processed by Flutterwave. A session is confirmed only after the payment is verified with the processor.</li>
         <li>Cancellations: cancel at least 24 hours before the start time for a full refund; later cancellations may receive a partial refund as shown at booking. Tutor cancellations and no-shows are refunded in full.</li>
         <li>Platform credits are promotional, non-transferable, not redeemable for cash and may expire.</li>

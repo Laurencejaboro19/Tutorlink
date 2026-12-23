@@ -1,12 +1,13 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { educationLevels, learnerGuardians, learners, users } from "@/db/schema";
+import { educationLevels, guardianConsents, learnerGuardians, learners, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { APP_NAME } from "@/lib/brand";
 import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { GUARDIAN_CONSENT_VERSION, syncVerification } from "@/server/access";
 
 /**
  * Learner profiles and guardianship.
@@ -135,6 +136,8 @@ export async function listWards(guardianId: string) {
       isPrimary: learnerGuardians.isPrimary,
       authority: learnerGuardians.authority,
       evidenceDocId: learnerGuardians.evidenceDocId,
+      consented: sql<boolean>`exists (select 1 from guardian_consents gc where gc.learner_id = ${learners.id} and gc.withdrawn_at is null)`,
+      consentedByMe: sql<boolean>`exists (select 1 from guardian_consents gc where gc.learner_id = ${learners.id} and gc.guardian_id = ${guardianId} and gc.withdrawn_at is null)`,
     })
     .from(learnerGuardians)
     .innerJoin(learners, eq(learners.id, learnerGuardians.learnerId))
@@ -150,7 +153,7 @@ export async function listWards(guardianId: string) {
   return rows.map((r) => ({ ...r, age: r.dateOfBirth ? ageOn(r.dateOfBirth) : null, guardians: co.filter((c) => c.learnerId === r.id && c.guardianId !== guardianId) }));
 }
 
-export async function addWard(guardianId: string, input: LearnerInput & { relationship: Relationship }) {
+export async function addWard(guardianId: string, input: LearnerInput & { relationship: Relationship; consent?: boolean }) {
   const v = clean(input);
   if (!(await rateLimit(`ward:add:${guardianId}`, 20, 86_400))) throw new DomainError("You have added a lot of learners today. Try again tomorrow.", "rate_limited");
   return db.transaction(async (tx) => {
@@ -163,6 +166,8 @@ export async function addWard(guardianId: string, input: LearnerInput & { relati
     const [row] = await tx.insert(learners).values({ ...v, kind: "ward", createdBy: guardianId }).returning({ id: learners.id });
     await tx.insert(learnerGuardians).values({ learnerId: row.id, guardianId, relationship: input.relationship, isPrimary: true, acceptedAt: new Date() });
     await tx.update(users).set({ isGuardian: true, isStudent: true, updatedAt: new Date() }).where(eq(users.id, guardianId));
+    if (input.consent) await tx.insert(guardianConsents).values({ learnerId: row.id, guardianId, version: GUARDIAN_CONSENT_VERSION });
+    await syncVerification(tx, guardianId, { actorId: guardianId });
     await audit({ actorId: guardianId, action: "learner.ward_added", targetType: "learner", targetId: row.id, after: { relationship: input.relationship, minor: v.dateOfBirth ? ageOn(v.dateOfBirth) < ADULT_AGE : null } }, tx);
     return row.id;
   });
@@ -179,6 +184,19 @@ export async function updateWard(guardianId: string, learnerId: string, input: L
       .set({ ...v, allowTutorContact: input.allowTutorContact ?? before.allowTutorContact, updatedAt: new Date() })
       .where(eq(learners.id, learnerId));
     await audit({ actorId: guardianId, action: "learner.ward_updated", targetType: "learner", targetId: learnerId, before: { fullName: before.fullName, dateOfBirth: before.dateOfBirth }, after: { fullName: v.fullName, dateOfBirth: v.dateOfBirth } }, tx);
+  });
+}
+
+/**
+ * Give or withdraw consent for a ward to be taught. Withdrawing stops new bookings for them;
+ * sessions already booked stay until the guardian cancels them in the usual way.
+ */
+export async function setGuardianConsent(guardianId: string, learnerId: string, granted: boolean) {
+  await db.transaction(async (tx) => {
+    await assertGuardianOf(guardianId, learnerId, tx);
+    if (granted) await tx.insert(guardianConsents).values({ learnerId, guardianId, version: GUARDIAN_CONSENT_VERSION }).onConflictDoNothing();
+    else await tx.update(guardianConsents).set({ withdrawnAt: new Date() }).where(and(eq(guardianConsents.learnerId, learnerId), eq(guardianConsents.guardianId, guardianId), isNull(guardianConsents.withdrawnAt)));
+    await audit({ actorId: guardianId, action: granted ? "learner.consent_given" : "learner.consent_withdrawn", targetType: "learner", targetId: learnerId, after: { version: GUARDIAN_CONSENT_VERSION } }, tx);
   });
 }
 
@@ -250,6 +268,7 @@ export async function respondToGuardianInvite(userId: string, learnerId: string,
     if (accept) {
       await tx.update(learnerGuardians).set({ acceptedAt: new Date() }).where(and(eq(learnerGuardians.learnerId, learnerId), eq(learnerGuardians.guardianId, userId)));
       await tx.update(users).set({ isGuardian: true, isStudent: true, updatedAt: new Date() }).where(eq(users.id, userId));
+      await syncVerification(tx, userId, { actorId: userId });
     } else {
       await tx.delete(learnerGuardians).where(and(eq(learnerGuardians.learnerId, learnerId), eq(learnerGuardians.guardianId, userId)));
     }

@@ -1,54 +1,90 @@
-import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { Alert, Badge, Card, CardHeader, PageHeader, buttonClass } from "@/components/ui";
 import { AppHeader, SiteFooter } from "@/components/shell";
+import { VerificationCards } from "@/components/verification";
 import { requireUser } from "@/lib/auth";
-import { formatDateTime } from "@/lib/time";
+import { getSetting } from "@/lib/settings";
+import { formatDate, formatDateTime } from "@/lib/time";
+import { ROLE_LABELS, verificationState } from "@/server/access";
 import { ID_DOCUMENT_TYPES, STATUS_LABELS, identityStatusFor, type IdDocumentType } from "@/server/verification";
+import { DeleteFramesButton } from "./delete-frames";
 import { VerifyFlow } from "./verify-flow";
 
-export const metadata = { title: "Verify your identity" };
+export const metadata = { title: "Verification" };
 export const dynamic = "force-dynamic";
 
 const TONE = { not_started: "neutral", pending: "neutral", processing: "info", under_review: "info", needs_info: "warning", verified: "success", rejected: "danger", expired: "warning", suspended: "danger" } as const;
 
 export default async function VerifyPage() {
   const user = await requireUser();
-  const { status, request } = await identityStatusFor(user.id);
-  const roles = [
-    ...(user.isTutor ? [{ value: "tutor" as const, label: "Tutor" }] : []),
-    ...(user.isGuardian ? [{ value: "guardian" as const, label: "Parent or guardian" }] : []),
-    ...(user.isStudent ? [{ value: "student" as const, label: "Adult student" }] : []),
-  ];
-  const canStart = ["not_started", "needs_info", "rejected", "expired"].includes(status);
+  const [{ status, request }, states, frameDays] = await Promise.all([identityStatusFor(user.id), verificationState(user), getSetting("verification.frame_retention_days")]);
+  const waiting = status === "under_review" || status === "processing";
+  // A role can use this form when its document or camera check is still open.
+  const roles = states
+    .filter((s) => !s.approved && s.status !== "suspended" && s.components.some((c) => (c.key === "identity" || c.key === "liveness") && c.state !== "done" && c.state !== "review"))
+    .map((s) => ({ value: s.role, label: ROLE_LABELS[s.role], camera: s.components.some((c) => c.key === "liveness") }));
+  const canStart = !waiting && status !== "suspended" && roles.length > 0;
+  const needsQualification = states.find((s) => s.role === "tutor")?.components.find((c) => c.key === "qualification" && (c.state === "todo" || c.state === "problem"));
 
   return (
     <>
       <AppHeader user={user} />
       <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
-        <PageHeader title="Verify your identity" description="A verified badge tells families and tutors that a real, checked person is behind your profile." />
-        <Card className="mb-6">
-          <CardHeader title="Your status" action={<Badge tone={TONE[status]}>{STATUS_LABELS[status]}</Badge>} />
-          <div className="space-y-2 px-5 pb-5 text-sm text-ink-700">
-            {request?.submittedAt && (
-              <p>
-                Last submitted {formatDateTime(request.submittedAt)}
-                {request.documentType ? ` with your ${ID_DOCUMENT_TYPES[request.documentType as IdDocumentType] ?? request.documentType} ending ${request.documentNumberLast4}` : ""}.
-              </p>
-            )}
-            {status === "verified" && request?.expiresAt && <p>Valid until {formatDateTime(request.expiresAt)}.</p>}
-            {request?.reviewNote && status !== "verified" && <Alert tone={status === "needs_info" ? "warning" : "danger"} title="Note from our reviewer">{request.reviewNote}</Alert>}
-            {(status === "under_review" || status === "processing") && <p>We are reviewing your submission. You will get a notification when it is decided.</p>}
-          </div>
-        </Card>
+        <PageHeader title="Verification" description="You can look around with a basic account. Verification unlocks booking, messaging, teaching and selling, and keeps everyone safe." />
+        <VerificationCards states={states} className="mb-6" />
+        {needsQualification && (
+          <Card className="mb-6">
+            <CardHeader title="Add your qualification" description="Tutors need at least one degree, certificate or licence checked by our team." />
+            <div className="px-5 pb-5">
+              <Link href="/tutor/profile#qualifications" className={buttonClass("outline", "sm")}>
+                Add a qualification
+              </Link>
+            </div>
+          </Card>
+        )}
+        {request && (
+          <Card className="mb-6">
+            <CardHeader title="Your last identity submission" action={<Badge tone={TONE[status]}>{STATUS_LABELS[status]}</Badge>} />
+            <div className="space-y-2 px-5 pb-5 text-sm text-ink-700">
+              {request.submittedAt && (
+                <p>
+                  Sent {formatDateTime(request.submittedAt)}
+                  {request.documentType ? ` with your ${ID_DOCUMENT_TYPES[request.documentType as IdDocumentType] ?? request.documentType} ending ${request.documentNumberLast4}` : ""}.
+                </p>
+              )}
+              {status === "verified" && request.expiresAt && <p>Valid until {formatDate(request.expiresAt)}.</p>}
+              {request.reviewNote && status !== "verified" && (
+                <Alert tone={status === "needs_info" ? "warning" : "danger"} title="Note from our reviewer">
+                  {request.reviewNote}
+                </Alert>
+              )}
+              {request.frameDocIds.length > 0 && !waiting && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-3">
+                  <p className="text-ink-600">Your camera pictures are deleted {frameDays} days after the decision.</p>
+                  <DeleteFramesButton />
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
         {canStart && (
           <Card>
-            <CardHeader title={status === "not_started" ? "Start your check" : "Submit again"} description="It takes about 3 minutes. Use a phone or a computer with a camera." />
+            <CardHeader title={request ? "Send a new submission" : "Identity check"} description="It takes about 3 minutes. Use a phone or a computer with a camera." />
             <div className="px-5 pb-5">
-              {roles.length ? <VerifyFlow roles={roles} /> : <Alert tone="info">Finish setting up your account first.</Alert>}
+              <VerifyFlow roles={roles} />
             </div>
           </Card>
         )}
         <p className="mt-6 text-xs text-ink-500">
-          Learners under 18 do not do this check. A parent or guardian verifies themselves and can upload proof of guardianship from Learners &amp; wards.
+          Learners under 18 never do this check and we never ask a child for a face picture. A parent or guardian verifies themselves, gives consent for the learner, and can upload proof of guardianship from{" "}
+          <Link href="/dashboard/learners" className="font-semibold text-brand-600 hover:underline">
+            Learners &amp; wards
+          </Link>
+          . How we handle this data is in the{" "}
+          <Link href="/privacy" className="font-semibold text-brand-600 hover:underline">
+            privacy notice
+          </Link>
+          .
         </p>
       </main>
       <SiteFooter />

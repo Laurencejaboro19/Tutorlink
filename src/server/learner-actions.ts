@@ -14,6 +14,7 @@ import {
   requestWardClosure,
   respondToGuardianInvite,
   saveSelfLearner,
+  setGuardianConsent,
   updateWard,
 } from "@/server/learners";
 import { submitAgeEvidence, submitGuardianshipEvidence } from "@/server/verification";
@@ -68,8 +69,20 @@ export async function addWardAction(_p: R, fd: FormData): Promise<R> {
     const parsed = parseForm(learnerSchema.extend({ relationship: z.enum(RELATIONSHIPS), consent: z.string().optional() }), fd);
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     if (!parsed.data.consent) return fail("Confirm that you are this learner's parent or guardian.", { consent: ["Required"] });
-    await addWard(user.id, { ...parsed.data, dateOfBirth: parsed.data.dateOfBirth || null });
-    return done(`${parsed.data.fullName} has been added. You can now book sessions for them.`);
+    await addWard(user.id, { ...parsed.data, dateOfBirth: parsed.data.dateOfBirth || null, consent: true });
+    return done(`${parsed.data.fullName} has been added.`);
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function setGuardianConsentAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    const user = await assertUser();
+    const granted = fd.get("granted") === "1";
+    if (granted && !fd.get("consent")) return fail("Tick the box to give your consent.", { consent: ["Required"] });
+    await setGuardianConsent(user.id, uuidSchema.parse(fd.get("learnerId")), granted);
+    return done(granted ? "Consent recorded. You can book sessions for this learner." : "Consent withdrawn. New sessions cannot be booked for this learner. Sessions already booked stay until you cancel them.");
   } catch (e) {
     return toActionError(e);
   }

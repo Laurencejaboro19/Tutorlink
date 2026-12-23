@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, StarRating, buttonClass } from "@/components/ui";
+import { VerificationCards } from "@/components/verification";
 import { requireTutor } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { formatDateTime, relativeDays } from "@/lib/time";
 import { countTutorBookings, listTutorBookings } from "@/server/booking-queries";
 import { tutorBalances } from "@/server/ledger";
 import { canPublishAnotherPackage, getActivePlan } from "@/server/plans";
+import { verificationState } from "@/server/access";
 import { listingRequirements } from "@/server/tutor-profile";
 
 export const metadata = { title: "Tutor overview" };
@@ -13,13 +15,14 @@ export const dynamic = "force-dynamic";
 
 export default async function TutorDashboardPage() {
   const user = await requireTutor();
-  const [listing, counts, upcoming, balances, { plan }, cap] = await Promise.all([
+  const [listing, counts, upcoming, balances, { plan }, cap, verification] = await Promise.all([
     listingRequirements(user.id),
     countTutorBookings(user.id),
     listTutorBookings(user.id, "upcoming", 1),
     tutorBalances(user.id),
     getActivePlan(user.id),
     canPublishAnotherPackage(user.id),
+    verificationState(user),
   ]);
   const profile = listing.profile;
   const first = user.displayName ?? user.fullName.split(" ")[0];
@@ -40,6 +43,7 @@ export default async function TutorDashboardPage() {
           </Link>
         }
       />
+      <VerificationCards states={verification} only={["tutor"]} className="mb-6" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Upcoming sessions" value={counts.upcoming} />
         <Stat label="Awaiting acknowledgement" value={counts.pendingAck} hint={counts.pendingAck ? "Respond fast to protect your ranking" : "Nothing pending"} tone={counts.pendingAck ? "brand" : undefined} />
@@ -50,7 +54,7 @@ export default async function TutorDashboardPage() {
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader
-            title="Verification & listing checklist"
+            title="Listing checklist"
             description={`${metCount} of ${checklist.length} done`}
             action={profile?.isListed ? <Badge tone="success">Listed</Badge> : <Badge tone="warning">Not listed</Badge>}
           />

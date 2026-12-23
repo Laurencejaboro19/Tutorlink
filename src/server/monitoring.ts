@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { rowSecurityReady } from "@/db/member";
 import { db } from "@/db";
 import { adminPermissionOverrides, users } from "@/db/schema";
 import { blobConfigured } from "@/lib/blob";
@@ -28,6 +29,8 @@ export async function healthChecks(): Promise<Check[]> {
     checks.push({ key: "db", label: "Database", status: "fail", detail: "Not reachable" });
     return checks;
   }
+  const rls = await rowSecurityReady();
+  checks.push({ key: "rls", label: "Row level security", status: rls ? "ok" : "warn", detail: rls ? "On: private reads run as the signed-in person" : "The restricted database role is missing. App checks still apply." });
   checks.push({ key: "payments", label: "Payments (Flutterwave)", status: flutterwaveConfigured() ? "ok" : "fail", detail: flutterwaveConfigured() ? `${flutterwaveMode()} mode` : "Secret key missing" });
   checks.push({ key: "webhook", label: "Payment webhook secret", status: process.env.FLUTTERWAVE_WEBHOOK_HASH ? "ok" : "fail", detail: process.env.FLUTTERWAVE_WEBHOOK_HASH ? "Set (must match the Flutterwave dashboard)" : "Missing: payments cannot be confirmed by webhook" });
   checks.push({ key: "email", label: "Email", status: emailProviderConfigured() ? "ok" : "warn", detail: emailProviderConfigured() ? "Configured" : "No email provider" });

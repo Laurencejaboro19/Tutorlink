@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Avatar, Badge, EmptyState, PageHeader, Pagination, StarRating, buttonClass } from "@/components/ui";
+import { getCurrentUser } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
+import { can } from "@/server/access";
 import { listExams, listStates, listSubjects } from "@/server/reference";
 import { parseSearchParams, searchTutors, type SearchParams, type TutorSearchResult } from "@/server/search";
 import { TutorFilters } from "./filters";
@@ -66,6 +68,10 @@ function activeFilterKeys(p: SearchParams) {
 export default async function TutorsPage({ searchParams }: PageProps<"/tutors">) {
   const sp = await searchParams;
   const params = parseSearchParams(sp);
+  // Filtering by day would reveal a tutor's timetable, so it needs the same access as the timetable.
+  const viewer = await getCurrentUser();
+  const canSeeAvailability = !!viewer?.adminRole || (viewer ? (await can(viewer.id, "tutor.availability_view")).ok : false);
+  if (!canSeeAvailability) params.available = undefined;
   const [result, states, subjects, exams] = await Promise.all([searchTutors(params), listStates(), listSubjects(), listExams()]);
   const active = activeFilterKeys(params);
 
@@ -80,6 +86,7 @@ export default async function TutorsPage({ searchParams }: PageProps<"/tutors">)
         subjects={subjects.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
         exams={exams.map((e) => ({ id: e.id, name: e.name }))}
         values={{ ...params, minRating: params.minRating }}
+        showAvailability={canSeeAvailability}
       />
 
       <div className="mt-6 flex items-center justify-between gap-3">

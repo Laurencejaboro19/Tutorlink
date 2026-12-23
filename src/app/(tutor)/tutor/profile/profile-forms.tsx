@@ -1,14 +1,13 @@
 "use client";
 
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
-import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui";
 import { DOCUMENT_ACCEPT, DOCUMENT_UPLOAD_HELP } from "@/lib/document-types";
 import {
   addQualificationAction,
   removeQualificationAction,
   replaceQualificationDocumentAction,
   setListedAction,
-  submitIdentityAction,
   updateTutorProfileAction,
 } from "@/server/tutor-profile-actions";
 
@@ -174,35 +173,6 @@ export function RemoveQualificationButton({ id }: { id: string }) {
       <SubmitButton variant="ghost" size="sm">
         Remove
       </SubmitButton>
-    </ActionForm>
-  );
-}
-
-export function IdentityForm({ types, hasDocument, storageNote }: { types: { value: string; label: string }[]; hasDocument?: boolean; storageNote?: string | null }) {
-  return (
-    <ActionForm action={submitIdentityAction} submitLabel="Submit for review" className="space-y-4">
-      <Field label="Document type" name="documentType" required>
-        <Select id="documentType" name="documentType" defaultValue="" required>
-          <option value="">Choose a document</option>
-          {types.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </Select>
-        <FieldError name="documentType" />
-      </Field>
-      <Field label="Document number" name="documentNumber" required help="Stored privately and shown only to verification admins. Never displayed on your public profile.">
-        <Input id="documentNumber" name="documentNumber" required minLength={6} maxLength={40} autoComplete="off" />
-        <FieldError name="documentNumber" />
-      </Field>
-      <DocumentField
-        label={hasDocument ? "Replace your document file" : "Document file"}
-        help={`Upload a scan or clear photo of the document. ${DOCUMENT_UPLOAD_HELP}${hasDocument ? " The file above is replaced and review restarts." : " Optional, but review is far faster with a file."}`}
-      />
-      {storageNote && <p className="tl-help -mt-2">{storageNote}</p>}
-      <Checkbox name="consent" value="1" label="I confirm these details are mine and accurate. Submitting false details leads to account suspension." />
-      <FieldError name="consent" />
     </ActionForm>
   );
 }

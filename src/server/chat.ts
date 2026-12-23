@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { asMember } from "@/db/member";
 import { db, type Tx } from "@/db";
 import { bookings, conversationReads, conversations, learners, messages, packages, priceOffers, reports, tutorProfiles, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -8,6 +9,7 @@ import { compareNgn, formatNgn, ngn, type Ngn } from "@/lib/money";
 import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { assertCan, can, VerificationRequiredError } from "@/server/access";
 import { requirePermission, type AdminActor } from "@/server/admin";
 import { discardDocument, uploadDocument } from "@/server/documents";
 import { assertGuardianOf } from "@/server/learners";
@@ -58,6 +60,7 @@ export async function openConversation(clientId: string, tutorId: string, learne
   const learnerKey = learnerId ?? "self";
   const existing = await db.query.conversations.findFirst({ where: and(eq(conversations.tutorId, tutorId), eq(conversations.clientId, clientId), eq(conversations.learnerKey, learnerKey)) });
   if (existing) return existing.id;
+  await assertCan(clientId, "chat.open", { counterpartyId: tutorId, learnerId });
   if (!(await rateLimit(`chat:open:${clientId}`, 20, 86_400))) throw new DomainError("You have started a lot of conversations today. Try again tomorrow.", "rate_limited");
   const [row] = await db.insert(conversations).values({ tutorId, clientId, learnerId, learnerKey }).onConflictDoNothing().returning({ id: conversations.id });
   if (row) {
@@ -100,12 +103,14 @@ export async function conversationView(userId: string, conversationId: string, a
   const { conversation, side } = await participant(userId, conversationId);
   await expireOffers(conversationId);
   const otherId = side === "tutor" ? conversation.clientId : conversation.tutorId;
-  const rows = await db
-    .select()
-    .from(messages)
-    .where(and(eq(messages.conversationId, conversationId), after ? gt(messages.createdAt, after) : undefined))
-    .orderBy(after ? asc(messages.createdAt) : desc(messages.createdAt))
-    .limit(after ? 200 : 100);
+  const rows = await asMember(userId, (tx) =>
+    tx
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), after ? gt(messages.createdAt, after) : undefined))
+      .orderBy(after ? asc(messages.createdAt) : desc(messages.createdAt))
+      .limit(after ? 200 : 100),
+  );
   const list = after ? rows : rows.reverse();
   const offers = await db.select().from(priceOffers).where(eq(priceOffers.conversationId, conversationId)).orderBy(desc(priceOffers.createdAt)).limit(50);
   const [otherRead] = await db.select().from(conversationReads).where(and(eq(conversationReads.conversationId, conversationId), eq(conversationReads.userId, otherId)));
@@ -144,8 +149,9 @@ export async function sendMessage(userId: string, conversationId: string, body: 
   const text = body.trim();
   if (!text && !attachment) throw new DomainError("Write a message first.");
   if (text.length > MESSAGE_MAX) throw new DomainError(`Keep messages under ${MESSAGE_MAX} characters.`);
-  const { conversation } = await participant(userId, conversationId);
+  const { conversation, side } = await participant(userId, conversationId);
   if (conversation.status === "blocked") throw new DomainError("This conversation is blocked.", "blocked");
+  await assertMayTalk(conversation, side, userId);
   if (!(await rateLimit(`chat:send:${userId}`, 30, 300))) throw new DomainError("You are sending messages too quickly. Wait a moment.", "rate_limited");
   const doc = attachment ? await uploadDocument({ ownerId: userId, kind: "chat_attachment", file: attachment }) : null;
   try {
@@ -167,6 +173,23 @@ export async function sendMessage(userId: string, conversationId: string, body: 
     if (doc) await discardDocument(doc.id).catch(() => {});
     throw e;
   }
+}
+
+/**
+ * Both people must be verified to keep talking, unless they already have a session together:
+ * a lapse or suspension must not stop them arranging a lesson that is booked and paid for.
+ */
+async function assertMayTalk(c: typeof conversations.$inferSelect, side: "tutor" | "client", userId: string) {
+  const asClient = await can(c.clientId, "chat.open", { counterpartyId: c.tutorId, learnerId: c.learnerId });
+  if (asClient.ok) return;
+  const [live] = await db
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(and(eq(bookings.tutorId, c.tutorId), eq(bookings.studentId, c.clientId), or(inArray(bookings.status, ["pending_payment", "confirmed", "disputed"]), and(eq(bookings.status, "completed"), gt(bookings.endsAt, sql`now() - interval '7 days'`)))))
+    .limit(1);
+  if (live) return;
+  const mine = (asClient.who === "actor") === (side === "client") && (side === "client" ? c.clientId : c.tutorId) === userId;
+  throw new VerificationRequiredError(mine ? (side === "client" ? asClient.message : "Your tutor verification is not active, so you cannot send new messages.") : "The other person's verification is not active right now, so new messages are paused.");
 }
 
 /** True when `userId` may open the document as a chat attachment. */
@@ -232,8 +255,9 @@ export async function makeOffer(userId: string, conversationId: string, input: {
   if (!(await rateLimit(`chat:offer:${userId}`, 20, 3600))) throw new DomainError("You have made a lot of offers in the last hour.", "rate_limited");
   const amount = ngn(input.amountNgn);
   return db.transaction(async (tx) => {
-    const { conversation } = await participant(userId, conversationId, tx);
+    const { conversation, side } = await participant(userId, conversationId, tx);
     if (conversation.status === "blocked") throw new DomainError("This conversation is blocked.", "blocked");
+    await assertCan(userId, "offer.negotiate", { counterpartyId: side === "tutor" ? conversation.clientId : conversation.tutorId, learnerId: conversation.learnerId, actorSide: side }, tx);
     const [pkg] = await tx.select().from(packages).where(eq(packages.id, input.packageId)).limit(1);
     if (!pkg || pkg.tutorId !== conversation.tutorId || pkg.status !== "published") throw new DomainError("Choose one of this tutor's published packages.");
     if (compareNgn(amount, "500.00") < 0) throw new DomainError("The lowest offer is ₦500.");
@@ -262,7 +286,8 @@ export async function respondToOffer(userId: string, offerId: string, answer: "a
   return db.transaction(async (tx) => {
     const [o] = await tx.select().from(priceOffers).where(eq(priceOffers.id, offerId)).for("update");
     if (!o) throw new DomainError("Offer not found.");
-    const { conversation } = await participant(userId, o.conversationId, tx);
+    const { conversation, side } = await participant(userId, o.conversationId, tx);
+    if (answer === "accept") await assertCan(userId, "offer.negotiate", { counterpartyId: side === "tutor" ? conversation.clientId : conversation.tutorId, learnerId: conversation.learnerId, actorSide: side }, tx);
     if (o.status !== "pending") throw new DomainError(`This offer is already ${o.status}.`);
     const now = new Date();
     if (o.expiresAt < now) {

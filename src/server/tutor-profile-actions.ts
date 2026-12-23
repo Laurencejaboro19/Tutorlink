@@ -5,7 +5,7 @@ import { assertRole } from "@/lib/auth";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
 import { addProfilePhoto, removeProfilePhoto } from "@/server/profile-images";
-import { addQualification, IDENTITY_DOCUMENT_TYPES, TEACHING_METHODS, removeQualification, replaceQualificationDocument, setListed, submitIdentity, updateTutorProfile } from "@/server/tutor-profile";
+import { addQualification, TEACHING_METHODS, removeQualification, replaceQualificationDocument, setListed, updateTutorProfile } from "@/server/tutor-profile";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -105,30 +105,6 @@ export async function removeQualificationAction(_prev: R, formData: FormData): P
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     await removeQualification(user.id, parsed.data.id);
     return succeed(undefined, "Qualification removed.");
-  } catch (e) {
-    return toActionError(e);
-  }
-}
-
-const identitySchema = z.object({
-  documentType: z.enum(IDENTITY_DOCUMENT_TYPES.map((d) => d.value) as [string, ...string[]], { message: "Choose a document type" }),
-  documentNumber: z
-    .string()
-    .trim()
-    .min(6, "Enter the full document number")
-    .max(40)
-    .regex(/^[A-Za-z0-9\-\/ ]+$/, "Letters, numbers, dashes and slashes only"),
-  consent: z.string().optional(),
-});
-
-export async function submitIdentityAction(_prev: R, formData: FormData): Promise<R> {
-  try {
-    const user = await assertRole("tutor");
-    const parsed = parseForm(identitySchema, formData);
-    if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
-    if (!parsed.data.consent) return fail("Confirm that the details are yours and accurate.", { consent: ["Required"] });
-    await submitIdentity(user.id, { documentType: parsed.data.documentType, documentNumber: parsed.data.documentNumber, file: pickFile(formData) });
-    return succeed(undefined, "Submitted for review. We will notify you when it is checked.");
   } catch (e) {
     return toActionError(e);
   }

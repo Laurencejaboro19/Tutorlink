@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { ActionForm, FieldError } from "@/components/action-form";
-import { Button, Field, Select, Textarea } from "@/components/ui";
+import { Button, Checkbox, Field, Select, Textarea } from "@/components/ui";
 import { decideVerificationAction, revealDocumentNumberAction } from "@/server/verification-actions";
 
-export function DecisionForm({ id, canSuspendOnly }: { id: string; canSuspendOnly: boolean }) {
+export function DecisionForm({ id, canSuspendOnly, camera, canSuspend, identity }: { id: string; canSuspendOnly: boolean; camera: boolean; canSuspend: boolean; identity: boolean }) {
   return (
     <ActionForm action={decideVerificationAction} submitLabel="Save decision" className="space-y-3">
       <input type="hidden" name="id" value={id} />
@@ -18,9 +18,19 @@ export function DecisionForm({ id, canSuspendOnly }: { id: string; canSuspendOnl
               <option value="rejected">Reject</option>
             </>
           )}
-          <option value="suspended">Suspend</option>
+          {canSuspend && <option value="suspended">Suspend</option>}
         </Select>
       </Field>
+      {camera && !canSuspendOnly && (
+        <Field label="Camera check" name="liveness" required help="Your own judgement from the pictures and the tracker's notes. It is recorded apart from the document decision.">
+          <Select id="liveness" name="liveness" defaultValue="">
+            <option value="">Choose…</option>
+            <option value="passed">A live person, and the same face as the document</option>
+            <option value="failed">Not live, or a different face</option>
+          </Select>
+        </Field>
+      )}
+      {identity && !canSuspendOnly && <Checkbox name="finalApproval" value="1" defaultChecked label="If nothing else is missing, also give final approval so their access opens now." />}
       <Field label="Note to the person" name="note" help="Required unless approving. Say exactly what to fix or resubmit. They see this.">
         <Textarea id="note" name="note" maxLength={1000} rows={3} />
         <FieldError name="note" />

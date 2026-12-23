@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { payments, subscriptions } from "@/db/schema";
 import { Alert, Badge, Card, CardHeader, Pagination, PageHeader, type Tone } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
+import { can } from "@/server/access";
 import { formatNgn } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { formatDate, formatDateTime } from "@/lib/time";
@@ -48,6 +49,7 @@ export default async function SubscriptionPage({ searchParams }: PageProps<"/tut
   const page = Math.max(1, Number(sp.page ?? 1) || 1);
 
   const [plans, { plan: currentPlan, subscription: current }, freeLimit, configured] = await Promise.all([listPlans(), getActivePlan(user.id), getSetting("plans.free_max_published_packages"), Promise.resolve(flutterwaveConfigured())]);
+  const access = await can(user.id, "package.select_plan");
 
   const [history, [{ n: total }]] = await Promise.all([
     db
@@ -68,6 +70,7 @@ export default async function SubscriptionPage({ searchParams }: PageProps<"/tut
   /** Mirrors the rules in server/subscriptions.ts so the button never promises something the service refuses. */
   function decide(code: "premium" | "premium_plus"): { label: string; disabled: boolean; reason?: string; variant: "primary" | "outline" | "secondary" } {
     const plan = plans.find((p) => p.code === code)!;
+    if (!access.ok) return { label: `Choose ${plan.name}`, disabled: true, reason: access.message, variant: "outline" };
     if (!current || currentPlan.code === "free") {
       return { label: `Choose ${plan.name}`, disabled: false, reason: "Your 30-day period starts as soon as the payment is verified.", variant: code === "premium" ? "primary" : "secondary" };
     }
@@ -103,6 +106,11 @@ export default async function SubscriptionPage({ searchParams }: PageProps<"/tut
       {!configured && (
         <Alert tone="warning" title="Checkout cannot start on this deployment" className="mb-6">
           Flutterwave keys have not been configured by the operator, so plan payments cannot be started here. Nothing will be charged. Your current plan and history below are still accurate.
+        </Alert>
+      )}
+      {!access.ok && (
+        <Alert tone="info" title="Paid plans open after verification" className="mb-6">
+          {access.message} <Link href="/verify" className="font-semibold underline">Go to verification</Link>
         </Alert>
       )}
       {preselect && (

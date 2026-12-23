@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, Select, Textarea } from "@/components/ui";
+import { Checkbox, Field, Select, Textarea } from "@/components/ui";
 import { forceUnlistAction, reviewIdentityAction, reviewQualificationAction } from "@/server/admin-actions";
 import { AdminForm, FieldError } from "../../_components/forms";
 
@@ -49,6 +49,7 @@ export function QualificationReviewForm({ qualificationId, current }: { qualific
           <FieldError name="note" />
         </Field>
       </div>
+      <Checkbox name="finalApproval" value="1" defaultChecked label="If nothing else is missing, also give the tutor final approval." />
     </AdminForm>
   );
 }

@@ -9,6 +9,7 @@ import { agreementPrice } from "@/server/chat";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { addMinutes, localParts } from "@/lib/time";
+import { assertCan, assertGuardianConsent } from "./access";
 import { creditBalance, redeemCredit, reverseRedemption } from "./credits";
 import { postLedger } from "./ledger";
 import { createPaymentIntent } from "./payments";
@@ -71,6 +72,10 @@ export async function createBooking(input: {
   const q = await quoteBooking({ packageId: input.packageId, studentId: input.studentId, useCredits: input.useCredits, agreementId: input.agreementId });
   const { pkg } = q;
   if (pkg.tutorId === input.studentId) throw new DomainError("You cannot book your own package.");
+  // Both sides are checked at the moment of booking, whatever the page showed earlier.
+  const learnerId = input.learnerId ?? q.agreement?.learnerId ?? null;
+  await assertCan(input.studentId, "booking.create", { counterpartyId: pkg.tutorId, learnerId });
+  if (learnerId) await assertGuardianConsent(learnerId);
   if (pkg.format !== "hybrid" && pkg.format !== input.format) throw new DomainError(`This package is ${pkg.format} only.`);
 
   const [minLead, maxAhead, holdMinutes] = await Promise.all([getSetting("booking.min_lead_hours"), getSetting("booking.max_days_ahead"), getSetting("booking.hold_minutes")]);
@@ -103,7 +108,7 @@ export async function createBooking(input: {
         .insert(bookings)
         .values({
           studentId: input.studentId,
-          learnerId: input.learnerId ?? q.agreement?.learnerId ?? null,
+          learnerId,
           agreementId: q.agreement?.id ?? null,
           tutorId: pkg.tutorId,
           packageId: pkg.id,

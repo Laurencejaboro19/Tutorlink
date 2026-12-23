@@ -4,7 +4,9 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { exams, packages, subjects, tutorProfiles, users } from "@/db/schema";
 import { Alert, Avatar, Badge, Card, CardHeader, PageHeader, StarRating, buttonClass } from "@/components/ui";
+import { VerifyPrompt } from "@/components/verification";
 import { requireStudent } from "@/lib/auth";
+import { can } from "@/server/access";
 import { formatNgn } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { availableSlots } from "@/server/booking-queries";
@@ -44,6 +46,22 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
         <Alert tone="warning" title="This is your own package">
           You cannot book yourself. <Link href={`/tutors/${pkg.tutorId}`} className="font-semibold underline">View your public profile</Link> instead.
         </Alert>
+      </>
+    );
+  }
+
+  const access = await can(user.id, "booking.create", { counterpartyId: pkg.tutorId });
+  if (!access.ok) {
+    return (
+      <>
+        <PageHeader title="Book a session" />
+        {access.who === "actor" ? (
+          <VerifyPrompt title="Booking opens after verification" message={`${access.message} It protects students, families and tutors, and you only do it once.`} />
+        ) : (
+          <Alert tone="warning" title="This tutor cannot take bookings right now">
+            {access.message} <Link href="/tutors" className="font-semibold underline">See other tutors</Link>.
+          </Alert>
+        )}
       </>
     );
   }

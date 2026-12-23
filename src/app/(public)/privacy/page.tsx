@@ -6,12 +6,13 @@ export const metadata = { title: "Privacy notice" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy notice" updated="October 2026">
+    <LegalPage title="Privacy notice" updated="December 2026">
       <p>This notice explains how TutorLink-NG collects and uses personal data, in line with the Nigeria Data Protection Act 2023 (NDPA). This is our operational notice; it does not constitute a legal compliance certification.</p>
       <h2>What we collect</h2>
       <ul>
         <li>Account data: name, email, phone, password hash, location (state, LGA, city).</li>
-        <li>Tutor verification data: identity document type and reference, qualification details and documents — stored privately, never shown publicly.</li>
+        <li>Verification data for tutors, students and guardians: identity document type, number and photo, and qualification documents. Numbers are encrypted, files are private, and none of it is shown publicly.</li>
+        <li>Camera pictures and a movement report, when your role needs the camera check. These count as sensitive personal data, so we ask for your consent first.</li>
         <li>Transaction data: bookings, payment references and status from Flutterwave. We never store full card numbers.</li>
         <li>Activity data: challenge attempts, scores, reviews, notifications, security logs (IP address, user agent).</li>
       </ul>
@@ -21,6 +22,9 @@ export default function PrivacyPage() {
         <li>To keep the platform safe: verification, fraud prevention, audit logs and dispute handling.</li>
         <li>To operate challenges, leaderboards and rewards. Leaderboards show display names and city/state only.</li>
       </ul>
+      <h2>The camera check</h2>
+      <p>We ask you to follow a few random movements so a reviewer can tell that a real person is there. Your own device tracks the movements. We receive one picture per movement and a short report, and a trained reviewer compares them with your document. No outside company receives them today, and a computer never makes the final decision alone.</p>
+      <p>You can withdraw your consent and delete these pictures from the <Link href="/verify">verification page</Link>. They are deleted automatically 30 days after a decision, and the document photo after a year. We never run a camera check on a child. A parent or guardian gives consent for a child&apos;s sessions instead, and can withdraw it.</p>
       <h2>Sharing</h2>
       <p>Tutors and students see each other&apos;s display name and contact phone only for confirmed bookings. We share data with Flutterwave (payments), our hosting and database providers, and when required by law.</p>
       <h2>Retention and deletion</h2>

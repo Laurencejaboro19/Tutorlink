@@ -16,6 +16,9 @@ const NON_REFERENCE_TABLES = [
   "price_offers",
   "conversations",
   "verification_requests",
+  "verification_events",
+  "verification_profiles",
+  "guardian_consents",
   "learner_guardians",
   "learners",
   "admin_notes",
@@ -71,6 +74,8 @@ export async function prepareDatabase() {
   const { db, pool } = await getDb();
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
   await migrate(db, { migrationsFolder: "./drizzle" });
+  const { applyRowSecurity } = await import("@/db/row-security");
+  await applyRowSecurity(pool);
   const { rows } = await pool.query("select (select count(*) from subscription_plans)::int as plans, (select count(*) from states)::int as states, (select count(*) from subjects)::int as subjects");
   if (Number(rows[0].plans) < 3 || Number(rows[0].states) < 30 || Number(rows[0].subjects) < 1) {
     const { seedReferenceData } = await import("@/db/seed");
@@ -93,6 +98,8 @@ type CreateUserOpts = {
   name?: string;
   email?: string;
   location?: Location | null;
+  /** Leave the person without any verification approval (they are approved by default). */
+  unverified?: boolean;
 };
 
 let counter = 0;
@@ -126,13 +133,21 @@ export async function createUser(opts: CreateUserOpts = {}) {
       cityId: loc?.cityId ?? null,
     })
     .returning();
+  if (!opts.unverified) await approveAccess(user.id, isTutor ? (isStudent ? ["tutor", "student", "guardian"] : ["tutor"]) : ["student", "guardian"]);
   if (opts.roles?.includes("tutor")) {
     await db
       .insert(schema.tutorProfiles)
-      .values({ userId: user.id, bio: "Experienced tutor used in automated tests, bio long enough for validation.", offersOnline: true, offersPhysical: true, isListed: true, identityStatus: "verified" })
+      .values({ userId: user.id, bio: "Experienced tutor used in automated tests, bio long enough for validation.", offersOnline: true, offersPhysical: true, isListed: !opts.unverified, identityStatus: opts.unverified ? "not_submitted" : "verified", qualificationStatus: opts.unverified ? "not_submitted" : "verified" })
       .onConflictDoNothing();
   }
   return user;
+}
+
+/** Mark roles as approved, as a finished verification would. */
+export async function approveAccess(userId: string, roles: ("tutor" | "student" | "guardian")[]) {
+  const { db, schema } = await getDb();
+  await db.insert(schema.verificationProfiles).values(roles.map((role) => ({ userId, role, status: "approved" as const, approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) })))
+    .onConflictDoUpdate({ target: [schema.verificationProfiles.userId, schema.verificationProfiles.role], set: { status: "approved", approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) } });
 }
 
 /** First Lagos LGA + its first city: the default location for test users. */

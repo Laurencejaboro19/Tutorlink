@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { academicLevelEnum, exams, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
+import { assertCan, syncVerification, verificationState } from "./access";
 import { discardDocument, documentRefFor, markDocumentDeleted, parseDocumentRef, uploadDocument } from "./documents";
 import { recomputeTutorRank } from "./ranking";
 import { deleteDocument } from "@/lib/blob";
@@ -108,6 +109,7 @@ export async function addQualification(tutorId: string, input: { title: string; 
       // A new entry re-opens qualification review unless it was already verified.
       await tx.update(tutorProfiles).set({ qualificationStatus: "pending", updatedAt: new Date() }).where(and(eq(tutorProfiles.userId, tutorId), inArray(tutorProfiles.qualificationStatus, ["not_submitted", "rejected", "needs_info"])));
       await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.added", targetType: "tutor", targetId: tutorId, after: { id: row.id, title: input.title, institution: input.institution, documentId: uploaded?.id ?? null } }, tx);
+      await syncVerification(tx, tutorId, { actorId: tutorId });
       return row;
     });
   } catch (e) {
@@ -131,6 +133,7 @@ export async function replaceQualificationDocument(tutorId: string, qualificatio
       await tx.update(tutorProfiles).set({ qualificationStatus: "pending", updatedAt: new Date() }).where(and(eq(tutorProfiles.userId, tutorId), inArray(tutorProfiles.qualificationStatus, ["not_submitted", "rejected", "needs_info"])));
       const superseded = old?.kind === "document" && old.documentId !== uploaded.id ? await markDocumentDeleted(old.documentId, tx) : null;
       await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.document_replaced", targetType: "tutor", targetId: tutorId, before: { id: q.id, documentRef: q.documentRef, status: q.status }, after: { id: q.id, documentId: uploaded.id } }, tx);
+      await syncVerification(tx, tutorId, { actorId: tutorId });
       return { row: q, superseded };
     });
     await dropStoredObject(superseded);
@@ -150,6 +153,7 @@ export async function removeQualification(tutorId: string, id: string) {
     const attached = parseDocumentRef(row.documentRef);
     const superseded = attached?.kind === "document" ? await markDocumentDeleted(attached.documentId, tx) : null;
     await audit({ actorId: tutorId, actorRole: "tutor", action: "qualification.removed", targetType: "tutor", targetId: tutorId, before: { id: row.id, title: row.title, status: row.status } }, tx);
+    await syncVerification(tx, tutorId, { actorId: tutorId });
     await recomputeTutorRank(tutorId, tx);
     return { row, superseded };
   });
@@ -204,6 +208,7 @@ export async function submitIdentity(tutorId: string, input: { documentType: str
         },
         tx,
       );
+      await syncVerification(tx, tutorId, { actorId: tutorId });
       return superseded;
     });
     await dropStoredObject(superseded);
@@ -223,8 +228,9 @@ export async function listingRequirements(tutorId: string): Promise<{ requiremen
     db.select({ n: count() }).from(tutorAvailability).where(eq(tutorAvailability.tutorId, tutorId)),
     db.select({ n: count() }).from(tutorServiceAreas).where(eq(tutorServiceAreas.tutorId, tutorId)),
   ]);
+  const [verified] = await verificationState({ id: tutorId, isTutor: true, isStudent: false, isGuardian: false });
   const requirements: ListingRequirement[] = [
-    { key: "identity", label: "Identity verified", met: profile.identityStatus === "verified", href: "/tutor/profile#identity", hint: profile.identityStatus === "pending" ? "Submitted — awaiting admin review." : "Submit your ID details below for review." },
+    { key: "verification", label: "Tutor verification approved", met: verified?.approved ?? false, href: "/verify", hint: verified?.reason ?? "Complete your verification steps." },
     { key: "subjects", label: "At least one subject", met: subjectCount > 0, href: "/tutor/profile#profile", hint: "Pick the subjects you teach." },
     { key: "availability", label: "At least one availability window", met: windowCount > 0, href: "/tutor/availability", hint: "Students can only book inside your windows." },
     { key: "reach", label: "Online sessions enabled or at least one service area", met: profile.offersOnline || areaCount > 0, href: profile.offersPhysical ? "/tutor/availability" : "/tutor/profile#profile", hint: "Enable online teaching, or add an in-person service area." },
@@ -239,6 +245,7 @@ export async function setListed(tutorId: string, listed: boolean) {
     const missing = requirements.filter((r) => !r.met).map((r) => r.label.toLowerCase());
     throw new DomainError(`You cannot list your profile yet. Still needed: ${missing.join("; ")}.`);
   }
+  if (listed) await assertCan(tutorId, "package.publish");
   await db.transaction(async (tx) => {
     await tx.update(tutorProfiles).set({ isListed: listed, updatedAt: new Date() }).where(eq(tutorProfiles.userId, tutorId));
     await audit({ actorId: tutorId, actorRole: "tutor", action: listed ? "tutor.listed" : "tutor.unlisted", targetType: "tutor", targetId: tutorId }, tx);

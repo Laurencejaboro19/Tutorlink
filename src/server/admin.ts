@@ -38,6 +38,7 @@ import { fromKobo, ngn, toKobo, type Ngn } from "@/lib/money";
 import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import { settingDefaults, setSetting, type SettingKey } from "@/lib/settings";
+import { syncVerification, type VerifyRole } from "./access";
 import { cancelBooking, resolveDispute } from "./bookings";
 import { creditBalance, issueCredit, reverseCredit } from "./credits";
 import { platformTotals } from "./ledger";
@@ -46,6 +47,7 @@ import { recomputeTutorRank } from "./ranking";
 import { approveRefund, executeRefund, rejectRefund } from "./refunds";
 import { markProfileImagesDeleted, removeStoredImages } from "./profile-images";
 import { grantPromotionalMonth } from "./subscriptions";
+import { approveIfComplete } from "./verification-admin";
 
 /**
  * Administration services. Every mutating function takes an `actor` and enforces the
@@ -381,6 +383,7 @@ export async function addUserRole(actor: AdminActor, userId: string, which: "stu
     if ((which === "student" && u.isStudent) || (which === "tutor" && u.isTutor)) throw new DomainError(`The user is already a ${which}.`);
     await tx.update(users).set(which === "student" ? { isStudent: true, updatedAt: new Date() } : { isTutor: true, updatedAt: new Date() }).where(eq(users.id, userId));
     if (which === "tutor") await tx.insert(tutorProfiles).values({ userId }).onConflictDoNothing();
+    await syncVerification(tx, userId, { actorId: actor.id });
     await audit({ actorId: actor.id, actorRole: role, action: "admin.user.role_added", targetType: "user", targetId: userId, before: { isStudent: u.isStudent, isTutor: u.isTutor }, after: { role: which } }, tx);
   });
 }
@@ -460,6 +463,7 @@ export async function reviewIdentity(actor: AdminActor, tutorId: string, decisio
     const [tp] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, tutorId)).for("update");
     if (!tp) throw new DomainError("Tutor profile not found.");
     if (tp.identityStatus === "not_submitted") throw new DomainError("The tutor has not submitted an identity document yet.");
+    if (tutorId === actor.id) throw new DomainError("You cannot decide your own verification. Another reviewer must do it.");
     const unlist = decision !== "verified" && tp.isListed;
     await tx
       .update(tutorProfiles)
@@ -467,6 +471,7 @@ export async function reviewIdentity(actor: AdminActor, tutorId: string, decisio
       .where(eq(tutorProfiles.userId, tutorId));
     await audit({ actorId: actor.id, actorRole: role, action: "admin.tutor.identity_reviewed", targetType: "tutor", targetId: tutorId, before: { identityStatus: tp.identityStatus, isListed: tp.isListed }, after: { identityStatus: decision, isListed: unlist ? false : tp.isListed, note } }, tx);
     await notify({ userId: tutorId, type: "verification.identity", title: `Identity verification ${decisionText(decision)}`, body: note.trim() || (decision === "verified" ? "Your identity document was verified." : ""), href: "/tutor/profile", dedupeKey: `verify:identity:${tutorId}:${decision}:${Date.now()}` }, tx);
+    await syncVerification(tx, tutorId, { actorId: actor.id });
     await recomputeTutorRank(tutorId, tx);
     return { unlisted: unlist };
   });
@@ -479,12 +484,13 @@ function overallQualificationStatus(statuses: string[]): "verified" | "rejected"
   return "pending";
 }
 
-export async function reviewQualification(actor: AdminActor, qualificationId: string, decision: ReviewDecision, note: string) {
+export async function reviewQualification(actor: AdminActor, qualificationId: string, decision: ReviewDecision, note: string, opts: { finalApproval?: boolean } = {}): Promise<{ overall: string; approvedRoles: VerifyRole[] }> {
   const role = requirePermission(actor, "verification.review");
   if (decision !== "verified" && note.trim().length < 3) throw new DomainError("Add a note so the tutor knows what to fix.");
   return db.transaction(async (tx) => {
     const [q] = await tx.select().from(tutorQualifications).where(eq(tutorQualifications.id, qualificationId)).for("update");
     if (!q) throw new DomainError("Qualification not found.");
+    if (q.tutorId === actor.id) throw new DomainError("You cannot decide your own verification. Another reviewer must do it.");
     const [tp] = await tx.select().from(tutorProfiles).where(eq(tutorProfiles.userId, q.tutorId)).for("update");
     if (!tp) throw new DomainError("Tutor profile not found.");
     await tx.update(tutorQualifications).set({ status: decision, reviewNote: note.trim() || null }).where(eq(tutorQualifications.id, q.id));
@@ -493,8 +499,10 @@ export async function reviewQualification(actor: AdminActor, qualificationId: st
     await tx.update(tutorProfiles).set({ qualificationStatus: overall, qualificationReviewNote: note.trim() || tp.qualificationReviewNote, updatedAt: new Date() }).where(eq(tutorProfiles.userId, q.tutorId));
     await audit({ actorId: actor.id, actorRole: role, action: "admin.tutor.qualification_reviewed", targetType: "tutor", targetId: q.tutorId, before: { qualificationId: q.id, status: q.status, overall: tp.qualificationStatus }, after: { status: decision, overall, note } }, tx);
     await notify({ userId: q.tutorId, type: "verification.qualification", title: `Qualification “${q.title}” ${decisionText(decision)}`, body: note.trim() || (decision === "verified" ? "This qualification is now shown as verified." : ""), href: "/tutor/profile", dedupeKey: `verify:qual:${q.id}:${decision}:${Date.now()}` }, tx);
+    await syncVerification(tx, q.tutorId, { actorId: actor.id });
+    const approvedRoles = decision === "verified" && opts.finalApproval ? await approveIfComplete(tx, actor, q.tutorId, null) : [];
     await recomputeTutorRank(q.tutorId, tx);
-    return { overall };
+    return { overall, approvedRoles };
   });
 }
 
@@ -1041,6 +1049,9 @@ export async function createReport(reporterId: string, input: { targetType: Repo
 /* ------------------------------------------------------------------ */
 
 export const settingDescriptions: Record<SettingKey, string> = {
+  "verification.valid_days": "How many days an approved verification lasts before the person verifies again.",
+  "verification.frame_retention_days": "Camera pictures from identity checks are deleted this many days after a decision.",
+  "verification.document_retention_days": "Identity document files are deleted this many days after a decision. The decision itself is kept.",
   "booking.hold_minutes": "How long a booking slot is reserved while the student pays before it is released.",
   "booking.min_lead_hours": "Earliest a session may start after it is booked, in hours.",
   "booking.max_days_ahead": "How far in the future a session can be booked, in days.",

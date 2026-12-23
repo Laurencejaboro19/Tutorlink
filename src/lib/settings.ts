@@ -71,6 +71,11 @@ export const settingDefaults = {
   // Safety
   "safety.minimum_age": 18, // accounts are for adults; guardians book for minors (see README)
 
+  // Verification (see server/access.ts; which checks each role needs is in Admin → Verification → Rules)
+  "verification.valid_days": 730, // how long an approval lasts before the person verifies again
+  "verification.frame_retention_days": 30, // camera pictures are deleted this many days after a decision
+  "verification.document_retention_days": 365, // identity document files are deleted this many days after a decision
+
   // Security
   "security.admin_mfa_required": true, // admins must use two-step sign-in (TOTP) to open the admin area
   "security.step_up_minutes": 15, // how long a two-step confirmation covers sensitive admin actions

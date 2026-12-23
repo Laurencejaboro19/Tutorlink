@@ -6,10 +6,9 @@ import "server-only";
  * signed agreement, which are the platform owner's to set up. Until then every case is
  * decided by a person in the admin verification queue.
  *
- * The browser step does NOT prove liveness. It records frames while the person follows a
- * random, server-issued sequence of movements, and runs basic capture checks (light,
- * blur, face in the oval). A reviewer looks at those frames next to the document. That is
- * a human check, and the app says so to the user and to reviewers.
+ * The browser step does not prove liveness by itself: see server/liveness.ts. Its report goes
+ * to a reviewer, who decides. A provider that is connected later fills `result` and may set
+ * the liveness and face-match fields; final approval still follows the role's rules.
  */
 
 export type ProviderSubmission = {
@@ -42,7 +41,20 @@ const manualReview: IdentityProvider = {
   },
 };
 
-export const SUPPORTED_PROVIDERS = ["smileid", "dojah", "youverify", "prembly"] as const;
+/**
+ * What was compared (December 2026, from each company's own pages). Dedicated
+ * presentation-attack detection comes first; MediaPipe finds and tracks faces but makes no
+ * spoof decision, so it is used only to run the movement steps and inform the reviewer.
+ */
+export const IDENTITY_PROVIDERS = [
+  { key: "aws", name: "AWS Rekognition Face Liveness (recommended first)", summary: "Passed iBeta Level 1 and 2 attack testing (ISO/IEC 30107-3). Returns a 0 to 100 score and a clear face picture that its CompareFaces service can match to the ID photo. Has a web (React) kit.", needs: "an AWS account with a card in the company's name, access keys on the server, and the Amplify web kit added to the camera step. Charged per check." },
+  { key: "azure", name: "Azure AI Face liveness", summary: "Passed iBeta Level 1 and 2 on web and mobile. Can check liveness and match the ID photo in one call. Works in a browser.", needs: "an Azure account, and possibly Microsoft's approval for face features. Charged per check." },
+  { key: "facetec", name: "FaceTec", summary: "The strongest attack testing of the four, including video injection, plus photo ID scanning and matching. Runs on your own servers.", needs: "a commercial contract with a monthly minimum (or a partner), and a separate server to run it. It cannot run on the current hosting." },
+  { key: "mediapipe", name: "MediaPipe Face Landmarker", summary: "Built in now. Free, runs on the person's own device, tracks the face and confirms each random movement. It is not an anti-spoofing product, so a person always decides.", needs: "nothing" },
+  { key: "smileid", name: "Smile ID, Dojah, Youverify or Prembly", summary: "Nigerian services that check a NIN against the national record and compare the selfie with its photo.", needs: "a business account, a signed data agreement and keys on the server." },
+] as const;
+
+export const SUPPORTED_PROVIDERS = ["aws", "azure", "facetec", "smileid", "dojah", "youverify", "prembly"] as const;
 
 /**
  * The provider in use. IDENTITY_PROVIDER may name a supported provider, but until its

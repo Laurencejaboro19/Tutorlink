@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, count, desc, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { asMember } from "@/db/member";
 import { creditEntries } from "@/db/schema";
 import { Alert, Badge, ButtonLink, Card, CardHeader, EmptyState, PageHeader, Pagination, Stat, type Tone } from "@/components/ui";
 import { requireStudent } from "@/lib/auth";
@@ -53,7 +54,7 @@ export default async function CreditsPage({ searchParams }: PageProps<"/dashboar
   const [balance, settings, rows, [{ n: total }], expiring, rewards] = await Promise.all([
     creditBalance(user.id),
     getSettings(["credits.max_redeem_pct_of_booking", "referral.credit_expiry_days", "leaderboard.reward_ngn"]),
-    db.select().from(creditEntries).where(eq(creditEntries.userId, user.id)).orderBy(desc(creditEntries.createdAt)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
+    asMember(user.id, (tx) => tx.select().from(creditEntries).where(eq(creditEntries.userId, user.id)).orderBy(desc(creditEntries.createdAt)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)),
     db.select({ n: count() }).from(creditEntries).where(eq(creditEntries.userId, user.id)),
     db
       .select({ id: creditEntries.id, amountNgn: creditEntries.amountNgn, expiresAt: creditEntries.expiresAt, reason: creditEntries.reason })

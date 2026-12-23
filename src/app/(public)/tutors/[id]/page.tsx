@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, min } from "drizzle-orm";
 import { db } from "@/db";
 import { cities, exams, lgas, packages, reviews, states, subjects, tutorAvailability, tutorExams, tutorProfiles, tutorQualifications, tutorServiceAreas, tutorSubjects, users } from "@/db/schema";
 import { Avatar, Badge, Card, CardHeader, EmptyState, Pagination, StarRating, buttonClass, type Tone } from "@/components/ui";
+import { VerifyPrompt } from "@/components/verification";
 import { getCurrentUser } from "@/lib/auth";
+import { can, featureRules, isVerified } from "@/server/access";
 import { bookableLearners } from "@/server/learners";
 import { MessageTutorButton } from "./message-button";
 import { formatNgn } from "@/lib/money";
@@ -54,15 +56,20 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
     .innerJoin(users, eq(users.id, tutorProfiles.userId))
     .where(eq(tutorProfiles.userId, id))
     .limit(1);
+  const viewer = await getCurrentUser();
+  const own = viewer?.id === id;
+  const staff = !!viewer?.adminRole;
   if (!row || !row.profile.isListed || row.status !== "active" || row.deletedAt) notFound();
+  if (!own && !staff && (await featureRules())["package.publish"] !== "none" && !(await isVerified(id, ["tutor"]))) notFound();
   const { profile } = row;
   const name = row.name ?? row.fullName.split(" ")[0];
-  const viewerForWards = await getCurrentUser();
-  const viewerLearners = viewerForWards?.isGuardian ? await bookableLearners(viewerForWards.id) : [];
+  const full = own || staff ? ({ ok: true } as const) : viewer ? await can(viewer.id, "tutor.full_profile") : (await featureRules())["tutor.full_profile"] === "none" ? ({ ok: true } as const) : ({ ok: false, message: "Sign in and verify your account to see this tutor's full profile, availability and packages." } as const);
+  if (!full.ok) return <LimitedProfile id={id} name={name} profile={profile} avatarUrl={row.avatarUrl} stateId={row.stateId} signedIn={!!viewer} message={full.message} />;
+  const showAvailability = own || staff || (viewer ? (await can(viewer.id, "tutor.availability_view")).ok : (await featureRules())["tutor.availability_view"] === "none");
+  const viewerLearners = viewer?.isGuardian ? await bookableLearners(viewer.id) : [];
   const reviewPage = Math.max(1, Number(typeof sp.rp === "string" && /^\d+$/.test(sp.rp) ? sp.rp : 1));
 
-  const [viewer, subjectRows, examRows, quals, areas, windows, pkgs, reviewRows, [{ n: reviewTotal }], homeState, photos] = await Promise.all([
-    getCurrentUser(),
+  const [subjectRows, examRows, quals, areas, windows, pkgs, reviewRows, [{ n: reviewTotal }], homeState, photos] = await Promise.all([
     db.select({ id: subjects.id, name: subjects.name, levels: tutorSubjects.levels }).from(tutorSubjects).innerJoin(subjects, eq(subjects.id, tutorSubjects.subjectId)).where(eq(tutorSubjects.tutorId, id)).orderBy(asc(subjects.name)),
     db.select({ id: exams.id, name: exams.name }).from(tutorExams).innerJoin(exams, eq(exams.id, tutorExams.examId)).where(eq(tutorExams.tutorId, id)).orderBy(asc(exams.id)),
     db.select({ id: tutorQualifications.id, title: tutorQualifications.title, institution: tutorQualifications.institution, year: tutorQualifications.yearObtained, status: tutorQualifications.status }).from(tutorQualifications).where(eq(tutorQualifications.tutorId, id)).orderBy(desc(tutorQualifications.yearObtained)),
@@ -74,7 +81,7 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
       .leftJoin(cities, eq(cities.id, tutorServiceAreas.cityId))
       .where(eq(tutorServiceAreas.tutorId, id))
       .orderBy(asc(states.name), asc(lgas.name)),
-    db.select().from(tutorAvailability).where(eq(tutorAvailability.tutorId, id)).orderBy(asc(tutorAvailability.weekday), asc(tutorAvailability.startMinute)),
+    showAvailability ? db.select().from(tutorAvailability).where(eq(tutorAvailability.tutorId, id)).orderBy(asc(tutorAvailability.weekday), asc(tutorAvailability.startMinute)) : Promise.resolve([]),
     db
       .select({ pkg: packages, subject: subjects.name, exam: exams.name })
       .from(packages)
@@ -354,7 +361,11 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
           <Card>
             <CardHeader title="Weekly availability" description="Times are West Africa Time (Lagos)." />
             <div className="px-5 pb-5">
-              {windows.length === 0 ? (
+              {!showAvailability ? (
+                <p className="text-sm text-ink-500">
+                  <Link href="/verify" className="font-semibold text-brand-600 hover:underline">Complete your verification</Link> to see this tutor&apos;s times.
+                </p>
+              ) : windows.length === 0 ? (
                 <p className="text-sm text-ink-500">No availability set.</p>
               ) : (
                 <table className="w-full text-sm">
@@ -398,6 +409,61 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
             </p>
           )}
         </aside>
+      </div>
+    </div>
+  );
+}
+
+/** What anyone may see: enough to judge fit, nothing that identifies or locates the tutor closely. */
+async function LimitedProfile({ id, name, profile, avatarUrl, stateId, signedIn, message }: { id: string; name: string; profile: typeof tutorProfiles.$inferSelect; avatarUrl: string | null; stateId: number | null; signedIn: boolean; message: string }) {
+  const [subjectRows, homeState, [{ from }]] = await Promise.all([
+    db.select({ id: subjects.id, name: subjects.name, levels: tutorSubjects.levels }).from(tutorSubjects).innerJoin(subjects, eq(subjects.id, tutorSubjects.subjectId)).where(eq(tutorSubjects.tutorId, id)).orderBy(asc(subjects.name)),
+    stateId ? db.query.states.findFirst({ where: eq(states.id, stateId) }) : Promise.resolve(null),
+    db.select({ from: min(packages.priceNgn) }).from(packages).where(and(eq(packages.tutorId, id), eq(packages.status, "published"))),
+  ]);
+  const formats = [profile.offersPhysical && "In person", profile.offersOnline && "Online"].filter(Boolean) as string[];
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
+      <nav className="mb-4 text-sm text-ink-500" aria-label="Breadcrumb">
+        <Link href="/tutors" className="hover:text-brand-600">
+          Find tutors
+        </Link>
+        <span aria-hidden="true"> / </span>
+        <span className="text-ink-700">{name}</span>
+      </nav>
+      <header className="tl-card flex flex-col gap-5 p-5 sm:flex-row sm:items-start sm:p-6">
+        <Avatar name={name} src={avatarUrl} size={88} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold text-ink-900">{name}</h1>
+          {profile.headline && <p className="mt-1 text-[15px] text-ink-700">{profile.headline}</p>}
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-600">
+            <StarRating value={Number(profile.ratingAvg)} count={profile.ratingCount} size={16} />
+            {homeState && <span>Based in {homeState.name}</span>}
+            {from && <span>From {formatNgn(from)}</span>}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <Badge tone="success">Verified tutor</Badge>
+            {formats.map((f) => (
+              <Badge key={f} tone="brand">
+                {f}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      </header>
+      <Card className="mt-6">
+        <CardHeader title="Subjects & levels" />
+        <ul className="divide-y divide-ink-100 px-5 pb-5">
+          {subjectRows.map((s) => (
+            <li key={s.id} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <span className="font-medium text-ink-900">{s.name}</span>
+              <span className="text-sm text-ink-500">{s.levels.map(levelLabel).join(", ") || "All levels"}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <div className="mt-6">
+        <VerifyPrompt title={`See everything about ${name}`} message={signedIn ? `${message} You will then see their experience, qualifications, reviews, packages and times, and can message or book them.` : message} signedIn={signedIn} next={`/tutors/${id}`} />
       </div>
     </div>
   );

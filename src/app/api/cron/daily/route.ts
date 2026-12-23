@@ -8,6 +8,7 @@ import { expireStalePayments } from "@/server/payments";
 import { recomputeAllRanks } from "@/server/ranking";
 import { expireSubscriptions } from "@/server/subscriptions";
 import { verificationHousekeeping } from "@/server/verification";
+import { expireAccess } from "@/server/access";
 import { expireStaleOffers } from "@/server/chat";
 import { sendHealthAlerts } from "@/server/monitoring";
 
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
       ["cycle", async () => (await ensureOpenCycle()).id],
       ["ranksRecomputed", recomputeAllRanks],
       ["verification", verificationHousekeeping],
+      ["access", expireAccess],
       ["expiredOffers", expireStaleOffers],
       // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
       ["emails", () => flushEmailQueue({ limit: 200 })],

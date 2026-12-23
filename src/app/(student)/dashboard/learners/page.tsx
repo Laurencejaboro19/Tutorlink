@@ -4,7 +4,8 @@ import { requireStudent } from "@/lib/auth";
 import { RELATIONSHIP_LABELS, getSelfLearner, listWards, pendingGuardianInvites, type Relationship } from "@/server/learners";
 import { listEducationLevels, listSubjects } from "@/server/reference";
 import { identityStatusFor, STATUS_LABELS } from "@/server/verification";
-import { AddWardForm, ClosureForm, EditWardForm, EvidenceForm, InviteAnswer, InviteGuardianForm, RemoveGuardianButton, SelfLearnerForm } from "./learner-forms";
+import { GUARDIAN_CONSENT_TEXT } from "@/server/access";
+import { AddWardForm, ClosureForm, ConsentForm, EditWardForm, EvidenceForm, InviteAnswer, InviteGuardianForm, RemoveGuardianButton, SelfLearnerForm } from "./learner-forms";
 
 export const metadata = { title: "Learners & wards" };
 export const dynamic = "force-dynamic";
@@ -74,6 +75,12 @@ export default async function LearnersPage() {
                 ))}
               </div>
               {w.goals && <p className="text-ink-600">Goals: {w.goals}</p>}
+              <div className={`rounded-[var(--radius-md)] border p-3 ${w.consented ? "border-ink-200" : "border-warning-200 bg-warning-100"}`}>
+                <p className="font-medium text-ink-800">{w.consented ? "Guardian consent is recorded" : "Your consent is needed before booking"}</p>
+                <div className="mt-2">
+                  <ConsentForm learnerId={w.id} given={w.consentedByMe} text={GUARDIAN_CONSENT_TEXT} />
+                </div>
+              </div>
               <details className="rounded-[var(--radius-md)] border border-ink-200 p-3">
                 <summary className="cursor-pointer font-medium text-ink-800">Edit details</summary>
                 <div className="mt-3">
@@ -115,7 +122,7 @@ export default async function LearnersPage() {
           <details>
             <summary className="cursor-pointer px-5 py-4 font-semibold text-brand-700">+ Add a child or ward</summary>
             <div className="px-5 pb-5">
-              <AddWardForm levels={lv} courses={courses} />
+              <AddWardForm levels={lv} courses={courses} consentText={GUARDIAN_CONSENT_TEXT} />
             </div>
           </details>
         </Card>
@@ -132,7 +139,7 @@ export default async function LearnersPage() {
             <SelfLearnerForm v={self ?? { fullName: user.fullName }} levels={lv} courses={courses} />
             {idv.status !== "verified" && (
               <p className="mt-4 text-sm text-ink-600">
-                Want a verified badge? <Link href="/verify" className="font-semibold text-brand-600 hover:underline">Verify your identity</Link>.
+                <Link href="/verify" className="font-semibold text-brand-600 hover:underline">Verify your identity</Link> to message and book tutors.
               </p>
             )}
           </div>

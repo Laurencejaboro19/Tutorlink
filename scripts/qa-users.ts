@@ -3,20 +3,20 @@
  *
  *   set -a; . ./.env.local; set +a; npx tsx --require ./scripts/server-only-shim.cjs scripts/qa-users.ts
  *
- * Creates one student, one student+tutor and one super-admin account so every
+ * Creates one verified student, one verified student+tutor, one unverified newcomer and one super-admin account so every
  * workspace can be walked by hand or by a browser crawl. Password: Passw0rd123.
  * Idempotent: skips accounts whose email already exists.
  */
 import { eq } from "drizzle-orm";
 import { hash } from "@node-rs/argon2";
 import { db, pool } from "../src/db";
-import { cities, tutorProfiles, users } from "../src/db/schema";
+import { cities, tutorProfiles, users, verificationProfiles } from "../src/db/schema";
 
 if (process.env.NODE_ENV === "production" || /_test\b/.test(process.env.DATABASE_URL ?? "")) {
   throw new Error("Refusing to seed QA accounts into production or the test database.");
 }
 
-async function mk(email: string, name: string, roles: { s?: boolean; t?: boolean; admin?: "super" }) {
+async function mk(email: string, name: string, roles: { s?: boolean; t?: boolean; admin?: "super"; verified?: boolean }) {
   const existing = await db.query.users.findFirst({ where: eq(users.email, email) });
   if (existing) return console.log("exists  ", email);
   const city = await db.query.cities.findFirst({ where: eq(cities.name, "Ugbowo") });
@@ -39,12 +39,17 @@ async function mk(email: string, name: string, roles: { s?: boolean; t?: boolean
     })
     .returning();
   if (roles.t) await db.insert(tutorProfiles).values({ userId: u.id }).onConflictDoNothing();
+  if (roles.verified) {
+    const approved = (role: "student" | "tutor") => ({ userId: u.id, role, status: "approved" as const, approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) });
+    await db.insert(verificationProfiles).values([...(roles.s ? [approved("student")] : []), ...(roles.t ? [approved("tutor")] : [])]);
+  }
   console.log("created ", email, u.id);
 }
 
 async function main() {
-  await mk("qa.student@tutorlink.local", "QA Student", { s: true });
-  await mk("qa.both@tutorlink.local", "QA Both", { s: true, t: true });
+  await mk("qa.student@tutorlink.local", "QA Student", { s: true, verified: true });
+  await mk("qa.new@tutorlink.local", "QA Newcomer", { s: true, t: true }); // registered, not verified
+  await mk("qa.both@tutorlink.local", "QA Both", { s: true, t: true, verified: true });
   await mk("qa.admin@tutorlink.local", "QA Admin", { s: true, t: true, admin: "super" });
   await pool.end();
 }

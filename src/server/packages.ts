@@ -5,6 +5,7 @@ import { exams, packages, subjects, tutorProfiles, tutorSubjects } from "@/db/sc
 import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
 import type { Ngn } from "@/lib/money";
+import { assertCan } from "./access";
 import { canPublishAnotherPackage, getActivePlan } from "./plans";
 import type { Tone } from "@/components/ui";
 
@@ -61,6 +62,7 @@ export async function getOwnPackage(tutorId: string, packageId: string) {
 }
 
 export async function createPackage(tutorId: string, input: PackageInput) {
+  await assertCan(tutorId, "package.publish");
   await validateAgainstProfile(tutorId, input);
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -89,6 +91,7 @@ export async function updatePackage(tutorId: string, packageId: string, input: P
 }
 
 export async function publishPackage(tutorId: string, packageId: string) {
+  await assertCan(tutorId, "package.publish");
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(packages).where(and(eq(packages.id, packageId), eq(packages.tutorId, tutorId))).for("update");
     if (!existing) throw new DomainError("Package not found.");

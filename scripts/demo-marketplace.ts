@@ -11,7 +11,7 @@
 import { and, eq } from "drizzle-orm";
 import { hash } from "@node-rs/argon2";
 import { db, pool } from "../src/db";
-import { cities, lgas, states, subjects, tutorProfiles, users } from "../src/db/schema";
+import { cities, lgas, states, subjects, tutorProfiles, users, verificationProfiles } from "../src/db/schema";
 import { addAvailabilityWindow, addServiceArea } from "../src/server/availability";
 import { createPackage, publishPackage } from "../src/server/packages";
 import { recomputeTutorRank } from "../src/server/ranking";
@@ -137,6 +137,7 @@ async function main() {
       .values({ email: d.email, phone: "+2348012345678", passwordHash, fullName: d.fullName, displayName: d.displayName, isStudent: false, isTutor: true, onboardingStep: "complete", emailVerifiedAt: new Date(), stateId: home.stateId, lgaId: home.lgaId, cityId: home.cityId })
       .returning();
     await db.insert(tutorProfiles).values({ userId: u.id, identityStatus: "verified", qualificationStatus: "verified" });
+    await db.insert(verificationProfiles).values({ userId: u.id, role: "tutor", status: "approved", approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) });
     const ids = await subjectIds(d.subjects);
     await updateTutorProfile(u.id, { headline: d.headline, bio: d.bio, yearsExperience: d.years, offersPhysical: d.physical, offersOnline: d.online, subjectIds: ids, levels: ["junior_secondary", "senior_secondary", "adult"], examIds: [] });
     for (const w of d.windows) await addAvailabilityWindow(u.id, { ...w, format: "hybrid" });

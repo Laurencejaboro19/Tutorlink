@@ -2,17 +2,21 @@ import "server-only";
 import { randomBytes, randomInt } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { learnerGuardians, learners, tutorProfiles, users, verificationRequests } from "@/db/schema";
+import { documents, learnerGuardians, learners, tutorProfiles, users, verificationRequests } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { safeEqual } from "@/lib/auth";
 import { deleteDocument } from "@/lib/blob";
-import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, keyedHash } from "@/lib/crypto";
 import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { getSetting } from "@/lib/settings";
+import { missingFor, roleRequirements, syncVerification, type VerifyRole } from "@/server/access";
 import { requirePermission, type AdminActor } from "@/server/admin";
 import { discardDocument, markDocumentDeleted, uploadDocument } from "@/server/documents";
 import { activeIdentityProvider } from "@/server/identity-provider";
+import { assessLiveness, type LivenessEvidence } from "@/server/liveness";
+import { approveIfComplete } from "@/server/verification-admin";
 import { ADULT_AGE, ageOn, assertGuardianOf } from "@/server/learners";
 
 /* ------------------------------------------------------------------ */
@@ -53,8 +57,9 @@ export const ID_DOCUMENT_TYPES = {
 export type IdDocumentType = keyof typeof ID_DOCUMENT_TYPES;
 
 const CHALLENGE_TTL_MS = 15 * 60_000;
-const VERIFIED_FOR_MS = 2 * 365 * 86_400_000;
-export const FRAME_RETENTION_DAYS = 30;
+
+/** Bump the version whenever the wording changes; it is stored with each submission. */
+export const IDENTITY_CONSENT_VERSION = "2026-12";
 
 export function normaliseDocumentNumber(type: IdDocumentType, raw: string): string {
   const v = raw.replace(/[\s-]/g, "").toUpperCase();
@@ -105,13 +110,16 @@ export async function startIdentityCheck(user: { id: string; isTutor: boolean; i
     if (ageOn(self.dateOfBirth) < ADULT_AGE) throw new DomainError("Identity checks are for adults. A parent or guardian manages verification for learners under 18.", "minor");
   }
   const current = await identityStatusFor(user.id);
-  if (current.status === "verified") throw new DomainError("Your identity is already verified.");
+  const needsCamera = (await roleRequirements())[roleContext].includes("liveness");
+  // Someone verified without the camera (an adult student, say) may come back for it as a tutor or guardian.
+  if (current.status === "verified" && !(needsCamera && (await missingFor(db, user.id, roleContext)).some((c) => c.key === "liveness"))) throw new DomainError("Your identity is already verified.");
   if (current.status === "under_review" || current.status === "processing") throw new DomainError("Your last submission is still being reviewed.");
   if (current.status === "suspended") throw new DomainError("Your verification is suspended. Contact support.");
   if (!(await rateLimit(`idv:start:${user.id}`, 8, 86_400))) throw new DomainError("You have started a lot of checks today. Try again tomorrow.", "rate_limited");
 
   const nonce = randomBytes(24).toString("base64url");
-  const steps = issueChallengeSteps();
+  // No camera step, and so no biometric data, unless this role's rules ask for it.
+  const steps = needsCamera ? issueChallengeSteps() : [];
   const now = new Date();
   return db.transaction(async (tx) => {
     const [draft] = await tx
@@ -154,7 +162,7 @@ export function parseCaptureChecks(raw: string | null | undefined, expected: num
 
 export async function submitIdentityCheck(
   userId: string,
-  input: { requestId: string; nonce: string; documentType: IdDocumentType; documentNumber: string; documentFile: File; frames: File[]; captureChecks?: string | null },
+  input: { requestId: string; nonce: string; documentType: IdDocumentType; documentNumber: string; documentFile: File; frames: File[]; captureChecks?: string | null; liveness?: string | null },
 ) {
   const number = normaliseDocumentNumber(input.documentType, input.documentNumber);
   const req = await db.query.verificationRequests.findFirst({ where: and(eq(verificationRequests.id, input.requestId), eq(verificationRequests.userId, userId)) });
@@ -164,6 +172,8 @@ export async function submitIdentityCheck(
   const steps = req.challengeSteps ?? [];
   if (input.frames.length !== steps.length) throw new DomainError("Some camera frames are missing. Start the camera step again.");
   const checks = parseCaptureChecks(input.captureChecks, steps.length);
+  const evidence: LivenessEvidence | null = steps.length ? assessLiveness(input.liveness, steps, req.challengeIssuedAt) : null;
+  const numberHash = keyedHash(`id-number:${input.documentType}`, number);
 
   const uploaded: string[] = [];
   try {
@@ -175,6 +185,7 @@ export async function submitIdentityCheck(
       uploaded.push(m.id);
       frameIds.push(m.id);
     }
+    if (evidence) await refuseReusedFrames(frameIds);
     const provider = activeIdentityProvider();
     const outcome = await provider.submit({ requestId: req.id, userId, documentType: input.documentType, documentNumber: number, steps });
     await db.transaction(async (tx) => {
@@ -188,6 +199,7 @@ export async function submitIdentityCheck(
           documentType: input.documentType,
           documentNumberEnc: encryptSecret(number),
           documentNumberLast4: number.slice(-4),
+          documentNumberHash: numberHash,
           documentDocId: doc.id,
           frameDocIds: frameIds,
           captureChecks: checks,
@@ -196,6 +208,11 @@ export async function submitIdentityCheck(
           providerRef: outcome.providerRef ?? null,
           providerResult: outcome.result ?? null,
           reviewNote: null,
+          livenessStatus: evidence ? "captured" : "not_run",
+          livenessMethod: evidence ? (evidence.engine === "mediapipe" ? "mediapipe_active" : "manual_frames") : null,
+          livenessEvidence: evidence,
+          consentVersion: IDENTITY_CONSENT_VERSION,
+          consentAt: now,
           submittedAt: now,
           updatedAt: now,
         })
@@ -206,12 +223,33 @@ export async function submitIdentityCheck(
           .set({ identityStatus: "pending", identityDocumentType: input.documentType, identityReviewNote: null, updatedAt: now })
           .where(and(eq(tutorProfiles.userId, userId), sql`${tutorProfiles.identityStatus} <> 'verified'`));
       }
-      await audit({ actorId: userId, action: "verification.submitted", targetType: "verification", targetId: req.id, after: { documentType: input.documentType, frames: frameIds.length, provider: provider.name } }, tx);
+      await audit({ actorId: userId, action: "verification.submitted", targetType: "verification", targetId: req.id, after: { documentType: input.documentType, frames: frameIds.length, provider: provider.name, consentVersion: IDENTITY_CONSENT_VERSION } }, tx);
+      await syncVerification(tx, userId, { actorId: userId });
     });
   } catch (e) {
     for (const id of uploaded) await discardDocument(id).catch(() => {});
     throw e;
   }
+}
+
+/** A camera picture that was ever uploaded before is a replay, whoever it belongs to. */
+async function refuseReusedFrames(frameIds: string[]) {
+  const mine = await db.select({ sum: documents.checksumSha256 }).from(documents).where(inArray(documents.id, frameIds));
+  const sums = mine.map((d) => d.sum).filter((x): x is string => !!x);
+  if (new Set(sums).size !== sums.length) throw new DomainError("Two of the camera pictures are the same. Start the camera step again.", "liveness_reuse");
+  const [seen] = await db.select({ id: documents.id }).from(documents).where(and(inArray(documents.checksumSha256, sums), sql`${documents.id} not in (${sql.join(frameIds.map((f) => sql`${f}::uuid`), sql`, `)})`)).limit(1);
+  if (seen) throw new DomainError("Those camera pictures were used before. Take new ones.", "liveness_reuse");
+}
+
+/** The person deletes their own camera pictures early. Allowed once the case is decided. */
+export async function deleteMyFrames(userId: string): Promise<number> {
+  const rows = await db
+    .select({ id: verificationRequests.id })
+    .from(verificationRequests)
+    .where(and(eq(verificationRequests.userId, userId), isNotNull(verificationRequests.decidedAt), sql`${verificationRequests.status} not in ('under_review', 'processing')`, sql`cardinality(${verificationRequests.frameDocIds}) > 0`));
+  let n = 0;
+  for (const r of rows) n += await purgeFrames(r.id, userId);
+  return n;
 }
 
 /** Guardian uploads proof that they may act for a ward (birth certificate, court order...). */
@@ -306,10 +344,20 @@ export async function verificationCase(actor: AdminActor, id: string) {
     .where(and(eq(verificationRequests.userId, row.userId), isNotNull(verificationRequests.submittedAt)))
     .orderBy(desc(verificationRequests.submittedAt))
     .limit(10);
-  const { documentNumberEnc: _enc, challengeNonce: _n, ...safe } = row;
+  const { documentNumberEnc: _enc, challengeNonce: _n, documentNumberHash: _h, ...safe } = row;
   void _enc;
   void _n;
-  return { request: safe, user, learner, history };
+  void _h;
+  // One document on two accounts is the commonest sign of a second identity.
+  const sameNumber = row.documentNumberHash
+    ? await db
+        .selectDistinct({ id: users.id, fullName: users.fullName })
+        .from(verificationRequests)
+        .innerJoin(users, eq(users.id, verificationRequests.userId))
+        .where(and(eq(verificationRequests.documentNumberHash, row.documentNumberHash), sql`${verificationRequests.userId} <> ${row.userId}`))
+        .limit(5)
+    : [];
+  return { request: safe, user, learner, history, sameNumber };
 }
 
 /** Show a reviewer the full document number. Every reveal is audited. */
@@ -324,20 +372,39 @@ export async function revealDocumentNumber(actor: AdminActor, id: string): Promi
 export const DECISIONS = ["verified", "rejected", "needs_info", "suspended"] as const;
 export type Decision = (typeof DECISIONS)[number];
 
-export async function decideVerification(actor: AdminActor, id: string, decision: Decision, note: string) {
-  const role = requirePermission(actor, "verification.review");
+/**
+ * A reviewer's decision on one submission. Identity, liveness and final approval are three
+ * separate answers: accepting a document does not pass the camera check, and neither gives
+ * access until every requirement of the role is met and someone gives final approval
+ * (`finalApproval`, applied only where nothing is missing).
+ */
+export async function decideVerification(actor: AdminActor, id: string, decision: Decision, note: string, opts: { liveness?: "passed" | "failed"; finalApproval?: boolean } = {}): Promise<{ approvedRoles: VerifyRole[] }> {
+  const role = requirePermission(actor, decision === "suspended" ? "verification.suspend" : "verification.review");
   const text = note.trim();
   if (decision !== "verified" && text.length < 5) throw new DomainError("Write a short note the person will see, explaining what to do next.");
-  await db.transaction(async (tx) => {
+  const validDays = await getSetting("verification.valid_days");
+  return db.transaction(async (tx) => {
     const [row] = await tx.select().from(verificationRequests).where(eq(verificationRequests.id, id)).for("update");
     if (!row || !row.submittedAt) throw new DomainError("Case not found.", "not_found");
     if (row.userId === actor.id) throw new DomainError("You cannot decide your own verification.", "forbidden");
     const open = ["under_review", "processing", "needs_info"].includes(row.status);
     if (decision === "suspended" ? !(open || row.status === "verified") : !open) throw new DomainError(`This case is already ${STATUS_LABELS[row.status].toLowerCase()}.`);
     const now = new Date();
+    const camera = row.kind === "identity" && row.livenessStatus === "captured";
+    if (decision === "verified" && camera && !opts.liveness) throw new DomainError("Say whether the camera pictures show a live person who matches the document.", "liveness_answer");
+    if (decision === "verified" && opts.liveness === "failed") throw new DomainError("The camera check did not match, so this cannot be verified. Ask for more information or reject it.", "liveness_answer");
+    const live = camera ? (decision === "verified" ? "passed" : opts.liveness) : undefined;
     await tx
       .update(verificationRequests)
-      .set({ status: decision, reviewerId: actor.id, reviewNote: text || null, decidedAt: now, expiresAt: decision === "verified" ? new Date(now.getTime() + VERIFIED_FOR_MS) : row.expiresAt, updatedAt: now })
+      .set({
+        status: decision,
+        reviewerId: actor.id,
+        reviewNote: text || null,
+        decidedAt: now,
+        expiresAt: decision === "verified" ? new Date(now.getTime() + validDays * 86_400_000) : row.expiresAt,
+        ...(live ? { livenessStatus: live, faceMatchStatus: live === "passed" ? "reviewer_match" : "reviewer_mismatch" } : {}),
+        updatedAt: now,
+      })
       .where(eq(verificationRequests.id, id));
 
     if (row.kind === "identity" && row.roleContext === "tutor") {
@@ -358,7 +425,10 @@ export async function decideVerification(actor: AdminActor, id: string, decision
     const what = row.kind === "identity" ? "identity check" : row.kind === "guardianship" ? "guardian evidence" : "learner age evidence";
     const title = decision === "verified" ? `Your ${what} was approved` : decision === "needs_info" ? `We need more for your ${what}` : decision === "suspended" ? `Your ${what} was suspended` : `Your ${what} was not approved`;
     await notify({ userId: row.userId, type: "verification.decided", title, body: text || "Thank you. Your verification is complete.", href: row.kind === "identity" ? "/verify" : "/dashboard/learners", dedupeKey: `verification:${id}:${decision}:${now.getTime()}` }, tx);
-    await audit({ actorId: actor.id, actorRole: role, action: `verification.${decision}`, targetType: "verification", targetId: id, before: { status: row.status }, after: { status: decision, note: text || null, kind: row.kind } }, tx);
+    await audit({ actorId: actor.id, actorRole: role, action: `verification.${decision}`, targetType: "verification", targetId: id, before: { status: row.status }, after: { status: decision, note: text || null, kind: row.kind, liveness: live ?? null } }, tx);
+    if (row.kind !== "identity") return { approvedRoles: [] };
+    await syncVerification(tx, row.userId, { actorId: actor.id });
+    return { approvedRoles: decision === "verified" && opts.finalApproval ? await approveIfComplete(tx, actor, row.userId, text || null) : [] };
   });
 }
 
@@ -366,35 +436,63 @@ export async function decideVerification(actor: AdminActor, id: string, decision
 /* Housekeeping (daily cron)                                           */
 /* ------------------------------------------------------------------ */
 
-/** Mark lapsed verifications expired, and delete camera frames 30 days after a decision. */
-export async function verificationHousekeeping(): Promise<{ expired: number; framesPurged: number }> {
+async function purgeFrames(requestId: string, actorId: string | null): Promise<number> {
+  const removed = await db.transaction(async (tx) => {
+    const [r] = await tx.select({ frameDocIds: verificationRequests.frameDocIds }).from(verificationRequests).where(eq(verificationRequests.id, requestId)).for("update");
+    if (!r?.frameDocIds.length) return [];
+    const out = [];
+    for (const docId of r.frameDocIds) {
+      const gone = await markDocumentDeleted(docId, tx);
+      if (gone) out.push(gone);
+    }
+    const now = new Date();
+    await tx.update(verificationRequests).set({ frameDocIds: [], captureChecks: null, evidencePurgedAt: now, updatedAt: now }).where(eq(verificationRequests.id, requestId));
+    await audit({ actorId, action: "verification.frames_purged", targetType: "verification", targetId: requestId, after: { frames: r.frameDocIds.length } }, tx);
+    return out;
+  });
+  for (const o of removed) await deleteDocument(o.storageKey, o.downloadUrl).catch((e) => console.error("blob delete failed", e));
+  return removed.length;
+}
+
+/**
+ * Mark lapsed checks expired, delete camera pictures after the configured number of days
+ * (30 by default), and delete identity document files after theirs (365). The decision, the
+ * document type and the last four characters stay as the record.
+ */
+export async function verificationHousekeeping(): Promise<{ expired: number; framesPurged: number; documentsPurged: number }> {
   const now = new Date();
+  const [frameDays, docDays] = await Promise.all([getSetting("verification.frame_retention_days"), getSetting("verification.document_retention_days")]);
   const expired = await db
     .update(verificationRequests)
     .set({ status: "expired", updatedAt: now })
     .where(and(eq(verificationRequests.status, "verified"), lt(verificationRequests.expiresAt, now)))
     .returning({ id: verificationRequests.id });
 
-  const cutoff = new Date(now.getTime() - FRAME_RETENTION_DAYS * 86_400_000);
   const due = await db
-    .select({ id: verificationRequests.id, frameDocIds: verificationRequests.frameDocIds })
+    .select({ id: verificationRequests.id })
     .from(verificationRequests)
-    .where(and(isNull(verificationRequests.evidencePurgedAt), lt(verificationRequests.decidedAt, cutoff), sql`cardinality(${verificationRequests.frameDocIds}) > 0`))
+    .where(and(isNull(verificationRequests.evidencePurgedAt), lt(verificationRequests.decidedAt, new Date(now.getTime() - frameDays * 86_400_000)), sql`cardinality(${verificationRequests.frameDocIds}) > 0`))
     .limit(200);
   let framesPurged = 0;
-  for (const r of due) {
-    const removed = await db.transaction(async (tx) => {
-      const out = [];
-      for (const docId of r.frameDocIds) {
-        const gone = await markDocumentDeleted(docId, tx);
-        if (gone) out.push(gone);
-      }
-      await tx.update(verificationRequests).set({ frameDocIds: [], evidencePurgedAt: now, updatedAt: now }).where(eq(verificationRequests.id, r.id));
-      await audit({ actorId: null, action: "verification.frames_purged", targetType: "verification", targetId: r.id, after: { frames: r.frameDocIds.length } }, tx);
+  for (const r of due) framesPurged += await purgeFrames(r.id, null);
+
+  const oldDocs = await db
+    .select({ id: verificationRequests.id, docId: verificationRequests.documentDocId })
+    .from(verificationRequests)
+    .where(and(eq(verificationRequests.kind, "identity"), isNotNull(verificationRequests.documentDocId), lt(verificationRequests.decidedAt, new Date(now.getTime() - docDays * 86_400_000))))
+    .limit(200);
+  let documentsPurged = 0;
+  for (const r of oldDocs) {
+    const gone = await db.transaction(async (tx) => {
+      const out = await markDocumentDeleted(r.docId!, tx);
+      await tx.update(verificationRequests).set({ documentDocId: null, updatedAt: now }).where(eq(verificationRequests.id, r.id));
+      await audit({ actorId: null, action: "verification.document_purged", targetType: "verification", targetId: r.id }, tx);
       return out;
     });
-    for (const o of removed) await deleteDocument(o.storageKey, o.downloadUrl).catch((e) => console.error("blob delete failed", e));
-    framesPurged += removed.length;
+    if (gone) {
+      await deleteDocument(gone.storageKey, gone.downloadUrl).catch((e) => console.error("blob delete failed", e));
+      documentsPurged++;
+    }
   }
-  return { expired: expired.length, framesPurged };
+  return { expired: expired.length, framesPurged, documentsPurged };
 }

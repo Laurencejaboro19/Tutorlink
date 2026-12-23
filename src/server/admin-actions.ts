@@ -142,9 +142,9 @@ export async function reviewIdentityAction(_p: R, fd: FormData): Promise<R> {
 }
 
 export async function reviewQualificationAction(_p: R, fd: FormData): Promise<R> {
-  return handle("verification.review", z.object({ qualificationId: uuidSchema, decision, note }), fd, async (a, d) => {
-    const r = await reviewQualification(a, d.qualificationId, d.decision, d.note);
-    return `Qualification marked ${d.decision.replaceAll("_", " ")}. Overall status: ${r.overall.replaceAll("_", " ")}.`;
+  return handle("verification.review", z.object({ qualificationId: uuidSchema, decision, note, finalApproval: z.string().optional() }), fd, async (a, d) => {
+    const r = await reviewQualification(a, d.qualificationId, d.decision, d.note, { finalApproval: !!d.finalApproval });
+    return `Qualification marked ${d.decision.replaceAll("_", " ")}. Overall status: ${r.overall.replaceAll("_", " ")}.${r.approvedRoles.length ? " The tutor now has final approval." : ""}`;
   });
 }
 

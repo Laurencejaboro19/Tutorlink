@@ -1,0 +1,11 @@
+DROP TRIGGER IF EXISTS tl_bookings_verified ON bookings;
+DROP TRIGGER IF EXISTS tl_packages_verified ON packages;
+DROP TRIGGER IF EXISTS tl_listing_verified ON tutor_profiles;
+DROP TRIGGER IF EXISTS tl_availability_verified ON tutor_availability;
+DROP TRIGGER IF EXISTS tl_conversations_verified ON conversations;
+DROP TRIGGER IF EXISTS tl_offers_verified ON price_offers;
+DROP TRIGGER IF EXISTS tl_subscriptions_verified ON subscriptions;
+DROP TRIGGER IF EXISTS tl_verification_events_append ON verification_events;
+DROP FUNCTION IF EXISTS tl_guard_booking(), tl_guard_package(), tl_guard_listing(), tl_guard_availability(), tl_guard_conversation(), tl_guard_offer(), tl_guard_subscription(), tl_append_only(), tl_refuse(text), tl_feature_requirement(text);
+DROP FUNCTION IF EXISTS tl_is_verified(uuid, verify_role[]);
+DELETE FROM verification_profiles; DELETE FROM verification_feature_rules; DELETE FROM verification_role_requirements;

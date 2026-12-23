@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { cities, lgas, states, tutorAvailability, tutorServiceAreas } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
+import { assertCan } from "./access";
 
 export const MAX_SERVICE_AREAS = 20;
 
@@ -12,6 +13,7 @@ export async function listAvailability(tutorId: string) {
 }
 
 export async function addAvailabilityWindow(tutorId: string, input: { weekday: number; startMinute: number; endMinute: number; format: "physical" | "online" | "hybrid" }) {
+  await assertCan(tutorId, "availability.activate");
   if (input.endMinute <= input.startMinute) throw new DomainError("End time must be after start time.");
   if (input.endMinute - input.startMinute < 30) throw new DomainError("Windows must be at least 30 minutes long.");
   return db.transaction(async (tx) => {

@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { tutorProfiles } from "@/db/schema";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
+import { VerifyPrompt } from "@/components/verification";
+import { can } from "@/server/access";
 import { minutesToLabel } from "@/lib/time";
 import { listAvailability, listServiceAreas, MAX_SERVICE_AREAS } from "@/server/availability";
 import { listStates } from "@/server/reference";
@@ -17,6 +19,7 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 export default async function AvailabilityPage() {
   const user = await requireTutor();
   const [profile, windows, areas, states] = await Promise.all([db.query.tutorProfiles.findFirst({ where: eq(tutorProfiles.userId, user.id) }), listAvailability(user.id), listServiceAreas(user.id), listStates()]);
+  const access = await can(user.id, "availability.activate");
   const formats = { physical: !!profile?.offersPhysical, online: !!profile?.offersOnline };
   return (
     <>
@@ -25,7 +28,9 @@ export default async function AvailabilityPage() {
         <Card>
           <CardHeader title="Weekly availability" description="Add recurring windows in 30-minute steps. Windows must not overlap on the same day." />
           <div className="px-5 pb-5">
-            {!formats.physical && !formats.online ? (
+            {!access.ok ? (
+              <VerifyPrompt title="Availability opens after verification" message={access.message} />
+            ) : !formats.physical && !formats.online ? (
               <Alert tone="warning">
                 Enable at least one teaching format under{" "}
                 <Link href="/tutor/profile" className="font-semibold underline">

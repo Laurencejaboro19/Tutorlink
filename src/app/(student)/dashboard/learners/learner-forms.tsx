@@ -10,6 +10,7 @@ import {
   requestWardClosureAction,
   respondToGuardianInviteAction,
   saveSelfLearnerAction,
+  setGuardianConsentAction,
   submitAgeEvidenceAction,
   submitGuardianshipEvidenceAction,
   updateWardAction,
@@ -123,7 +124,7 @@ export function SelfLearnerForm({ v, levels, courses }: { v: LearnerValues; leve
   );
 }
 
-export function AddWardForm({ levels, courses }: { levels: Level[]; courses: Course[] }) {
+export function AddWardForm({ levels, courses, consentText }: { levels: Level[]; courses: Course[]; consentText: string }) {
   return (
     <ActionForm action={addWardAction} submitLabel="Add learner" className="space-y-4" resetOnSuccess>
       <LearnerFields v={{}} levels={levels} courses={courses} adult={false} />
@@ -136,7 +137,7 @@ export function AddWardForm({ levels, courses }: { levels: Level[]; courses: Cou
           ))}
         </Select>
       </Field>
-      <Checkbox name="consent" value="1" label="I am this learner's parent or legal guardian, or I have their parent's permission to arrange tutoring for them." />
+      <Checkbox name="consent" value="1" label={consentText} />
       <FieldError name="consent" />
     </ActionForm>
   );
@@ -148,6 +149,17 @@ export function EditWardForm({ v, levels, courses }: { v: LearnerValues; levels:
       <input type="hidden" name="learnerId" value={v.id} />
       <LearnerFields v={v} levels={levels} courses={courses} adult={false} />
       <Checkbox name="allowTutorContact" value="1" defaultChecked={v.allowTutorContact} label="Let this learner's tutors message me about their sessions. Tutors never message the learner directly." />
+    </ActionForm>
+  );
+}
+
+export function ConsentForm({ learnerId, given, text }: { learnerId: string; given: boolean; text: string }) {
+  return (
+    <ActionForm action={setGuardianConsentAction} submitLabel={given ? "Withdraw my consent" : "Give consent"} submitVariant={given ? "outline" : "primary"}>
+      <input type="hidden" name="learnerId" value={learnerId} />
+      <input type="hidden" name="granted" value={given ? "0" : "1"} />
+      {given ? <p className="text-xs text-ink-600">{text}</p> : <Checkbox name="consent" value="1" label={text} />}
+      <FieldError name="consent" />
     </ActionForm>
   );
 }
