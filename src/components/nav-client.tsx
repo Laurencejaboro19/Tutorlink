@@ -13,7 +13,7 @@ export function NavLink({ href, children, exact, className }: { href: string; ch
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium transition-colors",
+        "whitespace-nowrap rounded-[var(--radius-md)] px-2 py-2 text-sm font-medium transition-colors xl:px-3",
         active ? "bg-brand-50 text-brand-700" : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
         className,
       )}
@@ -35,7 +35,7 @@ export function MobileNav({ items, signedIn, logout }: { items: { href: string; 
     };
   }, [open]);
   return (
-    <div className="md:hidden">
+    <div className="xl:hidden">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

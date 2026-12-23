@@ -12,8 +12,8 @@ export default async function PricingPage() {
   const plans = await db.select().from(subscriptionPlans).orderBy(asc(subscriptionPlans.sortOrder));
   const freeLimit = await getSetting("plans.free_max_published_packages");
   const features: Record<string, string[]> = {
-    free: ["Core marketplace listing", `Up to ${freeLimit} published packages`, "Bookings, availability & reviews", "Daily challenge creation (reviewed)"],
-    premium: ["Everything in Free", "Unlimited packages", "Higher visibility eligibility & profile boost", "Teaching & earnings analytics"],
+    free: ["Core marketplace listing", `Up to ${freeLimit} published packages`, "Bookings, availability & reviews"],
+    premium: ["Everything in Free", "Unlimited packages", "Create daily challenges (reviewed before they go out)", "Higher visibility eligibility & profile boost", "Teaching & earnings analytics"],
     premium_plus: ["Everything in Premium", "Enhanced promotional placement (labelled)", "Priority verification review", "Sell notes, past questions and lessons in the marketplace", "Lowest commission on every session"],
   };
   return (

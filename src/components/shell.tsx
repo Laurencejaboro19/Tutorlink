@@ -119,7 +119,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
           <HomeLogo href={homeHref(user)} size={34} />
           {moment && <Motif name={moment.motif} size={22} className="pointer-events-none absolute -top-2 left-8 rotate-12" />}
         </span>
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
+        <nav className="hidden items-center gap-1 xl:flex" aria-label="Primary">
           <NavLink href="/tutors">Find tutors</NavLink>
           <NavLink href="/courses">Courses</NavLink>
           <NavLink href="/materials">Materials</NavLink>
@@ -137,7 +137,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
                 </svg>
                 {unread > 0 && <span className="tl-bell-count absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-bold text-white">{unread > 9 ? "9+" : unread}</span>}
               </Link>
-              <div className="hidden items-center gap-2 md:flex">
+              <div className="hidden items-center gap-2 xl:flex">
                 {workspaces.length > 1 &&
                   workspaces.map((w) => (
                     <NavLink key={w.href} href={w.href}>
@@ -154,7 +154,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
               </div>
             </>
           ) : (
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="hidden items-center gap-2 xl:flex">
               <Link href="/login" className={buttonClass("ghost", "sm")}>
                 Sign in
               </Link>
