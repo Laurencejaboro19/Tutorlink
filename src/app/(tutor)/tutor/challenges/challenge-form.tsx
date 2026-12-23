@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { ActionForm, FieldError, useFormResult } from "@/components/action-form";
 import { Button, Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { saveChallengeAction } from "@/server/challenge-actions";
+import { staffChallengeAction } from "@/server/engagement-admin-actions";
 import { CATEGORIES } from "./categories";
 
 const KEYS = ["A", "B", "C", "D", "E", "F"] as const;
@@ -17,6 +18,7 @@ export type ChallengeDraft = {
   category: string;
   subjectId: number | null;
   level: string;
+  difficulty: string;
   examId: number | null;
   scheduledFor: string;
   timeLimitSeconds: number;
@@ -28,16 +30,16 @@ function blankQuestion(): QuestionDraft {
   return { prompt: "", options: KEYS.slice(0, 4).map((k) => ({ key: k, text: "" })), correctKey: "A", explanation: "", points: 10 };
 }
 
-function SubmitButtons({ isNew, canSubmitForReview }: { isNew: boolean; canSubmitForReview: boolean }) {
+function SubmitButtons({ isNew, staff }: { isNew: boolean; staff: "new" | "tutor" | false }) {
   const { pending } = useFormResult();
   return (
     <div className="mt-6 flex flex-col gap-2 sm:flex-row">
       <Button type="submit" name="intent" value="save" variant="outline" loading={pending}>
         {isNew ? "Save draft" : "Save changes"}
       </Button>
-      {canSubmitForReview && (
+      {staff !== "tutor" && (
         <Button type="submit" name="intent" value="submit" loading={pending}>
-          Save &amp; submit for review
+          {staff ? "Save and publish" : "Save and submit for review"}
         </Button>
       )}
     </div>
@@ -50,14 +52,15 @@ export function ChallengeForm({
   exams,
   levels,
   minDay,
-  directPublish,
+  staff = false,
 }: {
   initial: ChallengeDraft;
   subjects: { id: number; name: string; category: string }[];
   exams: { id: number; name: string }[];
   levels: readonly { value: string; label: string }[];
   minDay: string;
-  directPublish: boolean;
+  /** Opened by staff: "new" for an official challenge, "tutor" when correcting a tutor's. */
+  staff?: "new" | "tutor" | false;
 }) {
   const [questions, setQuestions] = useState<QuestionDraft[]>(initial.questions.length ? initial.questions : [blankQuestion()]);
   const baseId = useId();
@@ -90,7 +93,7 @@ export function ChallengeForm({
   const totalPoints = questions.reduce((a, q) => a + (Number(q.points) || 0), 0);
 
   return (
-    <ActionForm action={saveChallengeAction} hideSubmit className="space-y-6">
+    <ActionForm action={staff ? staffChallengeAction : saveChallengeAction} hideSubmit className="space-y-6">
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <input type="hidden" name="questionsJson" value={JSON.stringify(questions)} readOnly />
 
@@ -136,6 +139,13 @@ export function ChallengeForm({
               ))}
             </Select>
             <FieldError name="level" />
+          </Field>
+          <Field label="Difficulty" name="difficulty" required>
+            <Select id="difficulty" name="difficulty" defaultValue={initial.difficulty || "medium"}>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </Select>
           </Field>
           <Field label="Exam" name="examId">
             <Select id="examId" name="examId" defaultValue={initial.examId ?? ""}>
@@ -251,8 +261,8 @@ export function ChallengeForm({
         </div>
       </section>
 
-      <p className="text-sm text-ink-500">{directPublish ? "Your challenges publish immediately when you submit." : "Submitted challenges are reviewed by TutorLink-NG before they go live. You will be notified either way."}</p>
-      <SubmitButtons isNew={!initial.id} canSubmitForReview />
+      <p className="text-sm text-ink-500">{staff === "new" ? "Published challenges open by themselves at midnight on their day." : staff === "tutor" ? "Your corrections are saved on the tutor's challenge. Approve it from the review page." : "TutorLink-NG reviews every challenge before students see it. You will be told either way."}</p>
+      <SubmitButtons isNew={!initial.id} staff={staff} />
     </ActionForm>
   );
 }

@@ -4,13 +4,13 @@ import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, homeHref } from "@/lib/brand";
 import { maintenanceState } from "@/lib/features";
 import { effectivePermissions, type Permission } from "@/lib/permissions";
 import { logoutAction } from "@/server/auth-actions";
 import { MobileNav, NavLink } from "./nav-client";
 import { ThemeSelector, ThemeSync, type ThemePref } from "./theme";
-import { Avatar, Logo, buttonClass } from "./ui";
+import { Avatar, HomeLogo, buttonClass } from "./ui";
 
 export type NavItem = { href: string; label: string; icon?: ReactNode; exact?: boolean; perm?: Permission | Permission[] };
 
@@ -21,9 +21,10 @@ export const studentNav: NavItem[] = [
   { href: "/messages", label: "Messages" },
   { href: "/dashboard/learners", label: "Learners & wards" },
   { href: "/verify", label: "Verification" },
+  { href: "/dashboard/365", label: "TutorLink 365" },
   { href: "/challenges", label: "Daily challenges" },
   { href: "/leaderboard", label: "Leaderboard" },
-  { href: "/dashboard/credits", label: "Credits & rewards" },
+  { href: "/dashboard/credits", label: "Credits wallet" },
   { href: "/dashboard/payments", label: "Payments" },
   { href: "/dashboard/referrals", label: "Refer & earn" },
 ];
@@ -56,7 +57,8 @@ export const adminNav: NavItem[] = [
   { href: "/admin/subscriptions", label: "Subscriptions", perm: ["subscriptions.manage", "plans.configure"] },
   { href: "/admin/premium", label: "Premium access", perm: "premium.grant" },
   { href: "/admin/courses", label: "Courses & disciplines", perm: "courses.manage" },
-  { href: "/admin/challenges", label: "Challenge review", perm: "content.moderate" },
+  { href: "/admin/365", label: "TutorLink 365", perm: "engagement.manage" },
+  { href: "/admin/challenges", label: "Challenges", perm: ["content.moderate", "challenges.manage"] },
   { href: "/admin/referrals", label: "Referrals & credits", perm: ["content.moderate", "credits.adjust"] },
   { href: "/admin/rewards", label: "Rewards", perm: "finance.rewards" },
   { href: "/admin/reports", label: "Reports", perm: "content.moderate" },
@@ -101,9 +103,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
     )}
     <header className="sticky top-0 z-40 border-b border-ink-100 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href={user ? (user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : "/") : "/"} className="shrink-0" aria-label={`${APP_NAME} home`}>
-          <Logo size={34} />
-        </Link>
+        <HomeLogo href={homeHref(user)} size={34} />
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
           <NavLink href="/tutors">Find tutors</NavLink>
           <NavLink href="/courses">Courses</NavLink>
@@ -182,7 +182,7 @@ export async function SiteFooter() {
     <footer className="mt-auto border-t border-ink-100 bg-ink-50">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-4">
         <div className="md:col-span-2">
-          <Logo size={30} />
+          <HomeLogo href={homeHref(user)} size={30} />
           <p className="mt-3 max-w-sm text-sm text-ink-500">
             Trusted tutors near you, and online. {APP_NAME} is built in Nigeria for students, parents and tutors who take learning seriously.
           </p>

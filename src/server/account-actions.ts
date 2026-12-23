@@ -33,14 +33,7 @@ export async function updateContactAction(_prev: R, formData: FormData): Promise
  * every send, so turning a category off here stops mail that is already queued.
  */
 const onOff = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
-const emailPrefsShape = {
-  bookings: onOff,
-  payments: onOff,
-  account: onOff,
-  rewards: onOff,
-  messages_admin: onOff,
-} satisfies Record<CategoryKey, typeof onOff>;
-const emailPrefsSchema = z.object(emailPrefsShape);
+const emailPrefsSchema = z.object(Object.fromEntries(CATEGORY_KEYS.flatMap((k) => [[k, onOff], [`push_${k}`, onOff]])) as Record<CategoryKey | `push_${CategoryKey}`, typeof onOff>);
 
 export async function updateEmailPrefsAction(_prev: R, formData: FormData): Promise<R> {
   try {
@@ -49,10 +42,14 @@ export async function updateEmailPrefsAction(_prev: R, formData: FormData): Prom
     if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
     const before = effectivePrefs(user);
     const prefs: Record<string, boolean> = {};
-    for (const key of CATEGORY_KEYS) prefs[key] = parsed.data[key];
-    await db.update(users).set({ emailPrefs: prefs, updatedAt: new Date() }).where(eq(users.id, user.id));
-    await audit({ actorId: user.id, actorRole: "user", action: "account.email_prefs", targetType: "user", targetId: user.id, before, after: prefs });
-    return succeed(undefined, "Email preferences saved.");
+    const push: Record<string, boolean> = {};
+    for (const key of CATEGORY_KEYS) {
+      prefs[key] = parsed.data[key];
+      push[key] = parsed.data[`push_${key}`];
+    }
+    await db.update(users).set({ emailPrefs: prefs, pushPrefs: push, updatedAt: new Date() }).where(eq(users.id, user.id));
+    await audit({ actorId: user.id, actorRole: "user", action: "account.email_prefs", targetType: "user", targetId: user.id, before, after: { email: prefs, push } });
+    return succeed(undefined, "Notification preferences saved.");
   } catch (e) {
     return toActionError(e);
   }

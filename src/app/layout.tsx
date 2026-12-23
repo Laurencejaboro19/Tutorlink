@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-script";
+import { AppRuntime } from "@/components/app-runtime";
+import { Splash } from "@/components/splash";
+import { SPLASH_BOOT_SCRIPT } from "@/lib/splash-script";
 import { APP_DESCRIPTION, APP_NAME, APP_TAGLINE, appBaseUrl } from "@/lib/brand";
 import "./globals.css";
 
@@ -40,12 +43,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     // The boot script sets the theme class on <html> before React hydrates, hence the warning opt-out.
     <html lang="en-NG" className="h-full antialiased" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT + SPLASH_BOOT_SCRIPT }} />
+        <noscript>
+          <style>{"#tl-splash{display:none}"}</style>
+        </noscript>
       </head>
       <body className="flex min-h-full flex-col bg-canvas text-ink-900">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[var(--radius-md)] focus:bg-surface focus:px-4 focus:py-2 focus:text-ink-900 focus:shadow-[var(--shadow-pop)]">
           Skip to content
         </a>
+        <Splash />
+        <AppRuntime />
         {children}
       </body>
     </html>

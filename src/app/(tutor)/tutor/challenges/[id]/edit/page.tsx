@@ -3,14 +3,14 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Alert, Badge, ButtonLink, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
-import { getSetting } from "@/lib/settings";
 import { formatDate, platformDay } from "@/lib/time";
 import { archiveChallengeAction, submitChallengeAction } from "@/server/challenge-actions";
-import { CHALLENGE_STATUS_LABEL, challengeStats, getChallengeForEdit } from "@/server/challenges";
+import { CHALLENGE_STATUS_LABEL, challengeAllowance, challengeStats, getChallengeForEdit } from "@/server/challenges";
 import { LEVELS, levelLabel, listExams, listSubjects } from "@/server/reference";
 import { minutesLabel } from "@/app/(public)/challenges/format";
 import { ChallengeForm } from "../../challenge-form";
 import { statusTone } from "../../status";
+import { ChallengeUpsell } from "../../upsell";
 
 export const metadata = { title: "Edit challenge" };
 export const dynamic = "force-dynamic";
@@ -19,11 +19,13 @@ export default async function EditChallengePage({ params }: PageProps<"/tutor/ch
   const user = await requireTutor();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const allowance = await challengeAllowance(user.id);
+  if (!allowance.ok && allowance.used === 0) return <ChallengeUpsell reason={allowance.reason!} />;
   const data = await getChallengeForEdit(user.id, id);
   if (!data) notFound();
   const { challenge: c, questions } = data;
   const editable = c.status === "draft" || c.status === "rejected";
-  const [subjects, exams, requireReview, stats] = await Promise.all([listSubjects(), listExams(), getSetting("challenge.require_review_for_tutor_challenges"), challengeStats(c.id)]);
+  const [subjects, exams, stats] = await Promise.all([listSubjects(), listExams(), challengeStats(c.id)]);
 
   return (
     <>
@@ -74,6 +76,7 @@ export default async function EditChallengePage({ params }: PageProps<"/tutor/ch
             category: c.category,
             subjectId: c.subjectId,
             level: c.level ?? "",
+            difficulty: c.difficulty,
             examId: c.examId,
             scheduledFor: c.scheduledFor,
             timeLimitSeconds: c.timeLimitSeconds,
@@ -84,7 +87,6 @@ export default async function EditChallengePage({ params }: PageProps<"/tutor/ch
           exams={exams.map((e) => ({ id: e.id, name: e.name }))}
           levels={LEVELS}
           minDay={platformDay()}
-          directPublish={Boolean(user.adminRole) || !requireReview}
         />
       ) : (
         <>
@@ -147,7 +149,7 @@ export default async function EditChallengePage({ params }: PageProps<"/tutor/ch
             {editable && questions.length > 0 && (
               <ActionForm action={submitChallengeAction} hideSubmit>
                 <input type="hidden" name="id" value={c.id} />
-                <SubmitButton>{user.adminRole || !requireReview ? "Publish now" : "Submit for review"}</SubmitButton>
+                <SubmitButton>Submit for review</SubmitButton>
               </ActionForm>
             )}
             <ActionForm action={archiveChallengeAction} hideSubmit>

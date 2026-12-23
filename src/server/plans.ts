@@ -1,7 +1,7 @@
 import "server-only";
 import { and, count, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { packages, subscriptionPlans, subscriptions } from "@/db/schema";
+import { packages, planEntitlements, subscriptionPlans, subscriptions } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 
 export type PlanCode = "free" | "premium" | "premium_plus";
@@ -38,6 +38,16 @@ export async function getActivePlan(tutorId: string, tx?: Tx): Promise<{ plan: P
   const sub = await getActiveSubscription(tutorId, tx);
   const plan = await getPlan(sub?.planCode ?? "free", tx);
   return { plan, subscription: sub };
+}
+
+export type EntitlementKey = "challenge.create" | "marketplace.sell";
+
+/** What the tutor's current plan includes for a feature. Set by the Super Admin; verification is checked separately. */
+export async function entitlement(tutorId: string, feature: EntitlementKey, exec: Tx | typeof db = db): Promise<{ allowed: boolean; monthlyLimit: number | null; planCode: PlanCode }> {
+  const sub = await getActiveSubscription(tutorId, exec as Tx);
+  const planCode = sub?.planCode ?? "free";
+  const [row] = await exec.select().from(planEntitlements).where(and(eq(planEntitlements.planCode, planCode), eq(planEntitlements.feature, feature)));
+  return { allowed: row?.allowed ?? false, monthlyLimit: row?.monthlyLimit ?? null, planCode };
 }
 
 export async function publishedPackageLimit(plan: Plan): Promise<number | null> {

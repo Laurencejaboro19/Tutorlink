@@ -1,4 +1,7 @@
 {
+  "schedules": {
+    "tick": { "schedule": "*/15 * * * *", "path": "/api/cron/tick", "requestMethod": "GET" }
+  },
   "crons": [
     { "path": "/api/cron/daily", "schedule": "0 2 * * *" },
     { "path": "/api/cron/cycles", "schedule": "30 2 * * *" },

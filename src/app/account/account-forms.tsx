@@ -2,7 +2,8 @@
 
 import { ActionForm, FieldError } from "@/components/action-form";
 import { LocationPicker } from "@/components/location-picker";
-import { Card, CardHeader, Checkbox, Field, Input } from "@/components/ui";
+import { Card, CardHeader, Field, Input } from "@/components/ui";
+import { PushToggle } from "@/components/push-toggle";
 import { CATEGORIES, type CategoryKey } from "@/lib/notification-prefs";
 import { changePasswordAction, deleteAccountAction } from "@/server/auth-actions";
 import { updateContactAction, updateEmailPrefsAction } from "@/server/account-actions";
@@ -13,12 +14,16 @@ export function AccountForms({
   user,
   locationText,
   emailPrefs,
+  pushPrefs,
+  push,
   emailConfigured,
 }: {
   states: { id: number; name: string }[];
   user: { displayName: string | null; phone: string | null; stateId: number | null; lgaId: number | null; cityId: number | null; isStudent: boolean; isTutor: boolean };
   locationText: string;
   emailPrefs: Record<CategoryKey, boolean>;
+  pushPrefs: Record<CategoryKey, boolean>;
+  push: { publicKey: string; devices: number };
   emailConfigured: boolean;
 }) {
   return (
@@ -44,29 +49,40 @@ export function AccountForms({
       </Card>
       <Card id="notifications">
         <CardHeader
-          title="Notification emails"
-          description="Every notification always appears in the app. Choose which ones are also emailed to you."
+          title="Notifications"
+          description="Everything always appears in the app. Choose what also comes by email, or as a push on devices you have turned on."
         />
-        <ActionForm action={updateEmailPrefsAction} className="space-y-4 px-5 pb-5" submitLabel="Save preferences" successMessage="Email preferences saved.">
-          {CATEGORIES.map((c) => (
-            <Checkbox
-              key={c.key}
-              name={c.key}
-              defaultChecked={emailPrefs[c.key]}
-              label={
-                <span className="block">
-                  <span className="font-medium text-ink-900">{c.label}</span>
+        <ActionForm action={updateEmailPrefsAction} className="space-y-4 px-5 pb-5" submitLabel="Save preferences" successMessage="Preferences saved.">
+          <div className="overflow-hidden rounded-[var(--radius-md)] border border-ink-200">
+            <div className="grid grid-cols-[1fr_56px_56px] items-center bg-ink-50 px-4 py-2 text-xs font-semibold text-ink-600" aria-hidden="true">
+              <span>Send me</span>
+              <span className="text-center">Email</span>
+              <span className="text-center">Push</span>
+            </div>
+            {CATEGORIES.map((c) => (
+              <div key={c.key} className="grid grid-cols-[1fr_56px_56px] items-center border-t border-ink-100 px-4 py-3">
+                <span className="pr-3">
+                  <span className="block text-sm font-medium text-ink-900">{c.label}</span>
                   <span className="mt-0.5 block text-xs text-ink-500">{c.description}</span>
                 </span>
-              }
-            />
-          ))}
+                <label className="flex h-11 items-center justify-center">
+                  <input type="checkbox" name={c.key} defaultChecked={emailPrefs[c.key]} aria-label={`Email: ${c.label}`} className="h-5 w-5 accent-brand-600" />
+                </label>
+                <label className="flex h-11 items-center justify-center">
+                  <input type="checkbox" name={`push_${c.key}`} defaultChecked={pushPrefs[c.key]} aria-label={`Push: ${c.label}`} className="h-5 w-5 accent-brand-600" />
+                </label>
+              </div>
+            ))}
+          </div>
           <p className="text-xs text-ink-500">
             {emailConfigured
               ? "Email delivery is configured on this deployment. Messages are sent a few minutes after the event."
               : "Email delivery is not configured on this deployment yet, so these messages stay in the app only. Your choices are saved and apply as soon as an email provider is set up."}
           </p>
         </ActionForm>
+        <div className="border-t border-ink-100 px-5 py-4">
+          <PushToggle publicKey={push.publicKey} devices={push.devices} />
+        </div>
       </Card>
       {(!user.isStudent || !user.isTutor) && (
         <Card>

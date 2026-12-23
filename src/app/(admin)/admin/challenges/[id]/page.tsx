@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
+import { Alert, Badge, ButtonLink, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { formatDate } from "@/lib/time";
 import { getChallengeDetailForAdmin } from "@/server/admin";
@@ -11,15 +11,16 @@ import { ArchiveChallengeForm, ReviewChallengeForm } from "../challenge-actions"
 export const dynamic = "force-dynamic";
 
 export default async function AdminChallengeDetailPage({ params }: PageProps<"/admin/challenges/[id]">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["content.moderate", "challenges.manage"]);
   const { id } = await params;
   const d = await getChallengeDetailForAdmin(id);
   if (!d) notFound();
   const c = d.challenge;
+  const canAuthor = viewer.permissions.has("challenges.manage");
   const canMod = viewer.permissions.has("content.moderate");
   return (
     <>
-      <PageHeader eyebrow={<Link href="/admin/challenges" className="hover:underline">← Challenge review</Link>} title={c.title} description={c.description ?? undefined} action={<StatusBadge status={c.status} />} />
+      <PageHeader eyebrow={<Link href="/admin/challenges" className="hover:underline">← Challenge review</Link>} title={c.title} description={c.description ?? undefined} action={<span className="flex items-center gap-2"><StatusBadge status={c.status} />{canAuthor && d.stats.total === 0 && c.status !== "archived" && <ButtonLink href={`/admin/challenges/${c.id}/edit`} size="sm" variant="outline">Edit</ButtonLink>}</span>} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
@@ -27,6 +28,8 @@ export default async function AdminChallengeDetailPage({ params }: PageProps<"/a
             <div className="px-5 pb-5">
               <DL
                 items={[
+                  { label: "Kind", value: c.official ? "Official" : "Tutor challenge" },
+                  { label: "Difficulty", value: humanize(c.difficulty) },
                   { label: "Creator", value: d.creator ? <Link href={`/admin/users/${d.creator.id}`} className="text-brand-600 hover:underline">{d.creator.fullName} · {d.creator.email}</Link> : null },
                   { label: "Category", value: humanize(c.category) },
                   { label: "Level", value: c.level ? humanize(c.level) : null },

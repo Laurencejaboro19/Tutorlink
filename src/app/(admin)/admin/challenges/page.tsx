@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { EmptyState, PageHeader } from "@/components/ui";
+import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { challengeStatusEnum } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { formatDate } from "@/lib/time";
@@ -11,13 +11,23 @@ export const metadata = { title: "Challenge review · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminChallengesPage({ searchParams }: PageProps<"/admin/challenges">) {
-  await requireAdmin();
+  const viewer = await requireAdmin(["content.moderate", "challenges.manage"]);
   const sp = await searchParams;
   const f = { status: str(sp, "status") ?? "in_review", q: str(sp, "q") };
   const data = await listChallenges({ ...f, page: pageNum(sp) });
   return (
     <>
-      <PageHeader title="Challenge review" description="Tutor-created challenges wait here before students can see them." />
+      <PageHeader
+        title="Challenges"
+        description="Tutor challenges wait here for approval. Official ones are written by staff or built each day from the question bank."
+        action={
+          viewer.permissions.has("challenges.manage") ? (
+            <ButtonLink href="/admin/challenges/new" variant="secondary" size="sm">
+              New official challenge
+            </ButtonLink>
+          ) : undefined
+        }
+      />
       <FilterBar action="/admin/challenges" reset="/admin/challenges?status=all">
         <FilterField label="Status" name="status">
           <FilterSelect name="status" value={f.status === "all" ? "" : f.status} allLabel="All statuses" options={enumOptions(challengeStatusEnum.enumValues)} />
@@ -57,7 +67,7 @@ export default async function AdminChallengesPage({ searchParams }: PageProps<"/
                   <StatusBadge status={c.status} />
                 </td>
                 <td>
-                  <div>{creatorName}</div>
+                  <div>{c.official ? (creatorName ? `Official · ${creatorName}` : "Built automatically") : creatorName}</div>
                   <div className="text-xs text-ink-500">{creatorEmail}</div>
                 </td>
                 <td>{formatDate(c.scheduledFor)}</td>

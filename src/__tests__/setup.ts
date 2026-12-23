@@ -9,6 +9,16 @@ import "./env";
 import { afterAll, beforeAll } from "vitest";
 
 const NON_REFERENCE_TABLES = [
+  "activity_events",
+  "activity_days",
+  "streak_protection_entries",
+  "streak_states",
+  "user_achievements",
+  "reward_redemptions",
+  "game_sessions",
+  "approved_activities",
+  "learning_profiles",
+  "push_subscriptions",
   "support_messages",
   "support_tickets",
   "conversation_reads",
@@ -148,6 +158,13 @@ export async function approveAccess(userId: string, roles: ("tutor" | "student" 
   const { db, schema } = await getDb();
   await db.insert(schema.verificationProfiles).values(roles.map((role) => ({ userId, role, status: "approved" as const, approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) })))
     .onConflictDoUpdate({ target: [schema.verificationProfiles.userId, schema.verificationProfiles.role], set: { status: "approved", approvedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) } });
+}
+
+/** Put a tutor on a plan, as a paid subscription would. */
+export async function givePlan(tutorId: string, planCode: "premium" | "premium_plus" = "premium", days = 30) {
+  const { db, schema } = await getDb();
+  const [s] = await db.insert(schema.subscriptions).values({ tutorId, planCode, status: "active", source: "promotional", startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + days * 86_400_000) }).returning();
+  return s;
 }
 
 /** First Lagos LGA + its first city: the default location for test users. */

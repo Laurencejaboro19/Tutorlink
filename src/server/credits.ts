@@ -9,7 +9,8 @@ import { DomainError } from "@/lib/result";
  * Platform credit ledger. Balances are never stored as an editable number —
  * they are the sum of `available` entries. Every entry carries an idempotency
  * key so a replayed event cannot credit twice. Credits are not cash and are
- * only redeemable against bookings (see bookings service).
+ * only redeemable for platform benefits (bookings, reward items, marketplace products).
+ * One credit is worth ₦1 of discount. A database trigger refuses edits, deletes and overspending.
  */
 
 export async function creditBalance(userId: string, tx?: Tx): Promise<Ngn> {
@@ -25,7 +26,7 @@ export async function issueCredit(
   input: {
     userId: string;
     amountNgn: Ngn;
-    type: "referral" | "challenge_reward" | "leaderboard_reward" | "promotional" | "adjustment";
+    type: "referral" | "challenge_reward" | "leaderboard_reward" | "promotional" | "adjustment" | "streak_reward";
     source: string;
     reason: string;
     referenceType?: string;
@@ -106,6 +107,77 @@ export async function reverseRedemption(tx: Tx, input: { userId: string; amountN
     .onConflictDoNothing({ target: creditEntries.idempotencyKey })
     .returning();
   return row ?? null;
+}
+
+export const formatCredits = (amount: Ngn) => Number(amount).toLocaleString("en-NG", { maximumFractionDigits: 2 });
+
+/** Spend credits on something other than a booking (a reward item, a marketplace order). */
+export async function spendCredit(tx: Tx, input: { userId: string; amountNgn: Ngn; type: "redemption" | "reward_redemption"; source: "reward" | "product"; reason: string; referenceType: string; referenceId: string; idempotencyKey: string }) {
+  if (toKobo(input.amountNgn) <= 0n) throw new DomainError("Credit amount must be positive.");
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"credits:" + input.userId}))`);
+  if (toKobo(await creditBalance(input.userId, tx)) < toKobo(input.amountNgn)) throw new DomainError("You do not have enough credits for that.");
+  const [row] = await tx
+    .insert(creditEntries)
+    .values({ ...input, amountNgn: fromKobo(-toKobo(input.amountNgn)), status: "available" })
+    .onConflictDoNothing({ target: creditEntries.idempotencyKey })
+    .returning();
+  return row ?? null;
+}
+
+/** Give back credits spent through `spendCredit`. */
+export async function returnCredit(tx: Tx, input: { userId: string; amountNgn: Ngn; source: "reward" | "product"; reason: string; referenceType: string; referenceId: string; idempotencyKey: string; createdBy?: string | null }) {
+  const [row] = await tx.insert(creditEntries).values({ ...input, type: "reversal", status: "available" }).onConflictDoNothing({ target: creditEntries.idempotencyKey }).returning();
+  return row ?? null;
+}
+
+export type CreditSummary = { available: Ngn; earned: Ngn; spent: Ngn };
+
+/** Wallet totals: earned counts everything ever credited and kept; spent is what went on benefits (net of returns). */
+export async function creditSummary(userId: string, exec: Tx | typeof db = db): Promise<CreditSummary> {
+  const [r] = await exec
+    .select({
+      available: sql<string>`coalesce(sum(${creditEntries.amountNgn}), 0)`,
+      earned: sql<string>`coalesce(sum(${creditEntries.amountNgn}) filter (where ${creditEntries.amountNgn} > 0 and ${creditEntries.type} <> 'reversal'), 0)`,
+      spent: sql<string>`coalesce(-sum(${creditEntries.amountNgn}) filter (where ${creditEntries.type} in ('redemption', 'reward_redemption') or (${creditEntries.type} = 'reversal' and ${creditEntries.source} in ('booking', 'reward', 'product'))), 0)`,
+    })
+    .from(creditEntries)
+    .where(and(eq(creditEntries.userId, userId), eq(creditEntries.status, "available")));
+  return { available: fromKobo(toKobo(r?.available ?? "0")), earned: fromKobo(toKobo(r?.earned ?? "0")), spent: fromKobo(toKobo(r?.spent ?? "0")) };
+}
+
+/**
+ * Daily: credits past their expiry date leave the balance. Spending always uses the credits that
+ * expire soonest, so only the unspent part of an expired entry is taken, as a new ledger row.
+ */
+export async function expireCredits(now = new Date()): Promise<number> {
+  const due = await db
+    .selectDistinct({ userId: creditEntries.userId })
+    .from(creditEntries)
+    .where(and(eq(creditEntries.status, "available"), sql`${creditEntries.expiresAt} <= ${now}`, sql`${creditEntries.amountNgn} > 0`, sql`not exists (select 1 from credit_entries x where x.idempotency_key = 'expire:' || ${creditEntries.id}::text)`))
+    .limit(500);
+  let n = 0;
+  for (const { userId } of due) {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"credits:" + userId}))`);
+      const rows = await tx.select().from(creditEntries).where(and(eq(creditEntries.userId, userId), eq(creditEntries.status, "available")));
+      const gifts = rows.filter((r) => toKobo(r.amountNgn) > 0n && r.type !== "reversal").sort((a, b) => (a.expiresAt?.getTime() ?? Infinity) - (b.expiresAt?.getTime() ?? Infinity));
+      let used = -rows.filter((r) => toKobo(r.amountNgn) < 0n || r.type === "reversal").reduce((s, r) => s + toKobo(r.amountNgn), 0n);
+      const done = new Set(rows.map((r) => r.idempotencyKey));
+      for (const g of gifts) {
+        const amount = toKobo(g.amountNgn);
+        const eaten = used < amount ? (used > 0n ? used : 0n) : amount;
+        used -= eaten;
+        const left = amount - eaten;
+        if (!g.expiresAt || g.expiresAt > now || done.has(`expire:${g.id}`)) continue;
+        await tx
+          .insert(creditEntries)
+          .values({ userId, amountNgn: fromKobo(-left), type: "adjustment", status: "available", source: "expiry", reason: "Credits expired", referenceType: "credit_entry", referenceId: g.id, idempotencyKey: `expire:${g.id}` })
+          .onConflictDoNothing({ target: creditEntries.idempotencyKey });
+        if (left > 0n) n++;
+      }
+    });
+  }
+  return n;
 }
 
 /** Admin reversal of a previously issued credit (fraud). */

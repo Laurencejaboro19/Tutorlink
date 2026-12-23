@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { bookings, packages, payments, refunds, subscriptionPlans, subscriptions, users } from "@/db/schema";
-import { Badge, Logo, buttonClass } from "@/components/ui";
+import { Badge, HomeLogo, buttonClass } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { addNgn, formatNgn, subNgn } from "@/lib/money";
 import { paymentStatusLabel } from "@/lib/payment-status";
@@ -73,7 +73,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
       <article className="tl-card p-6 sm:p-8 print:border-0 print:p-0 print:shadow-none" aria-labelledby="receipt-title">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-ink-100 pb-5">
           <div>
-            <Logo size={30} />
+            <HomeLogo size={30} />
             <p className="mt-2 text-xs text-ink-500">TutorLink-NG · tutoring marketplace · Nigeria</p>
           </div>
           <div className="text-right">

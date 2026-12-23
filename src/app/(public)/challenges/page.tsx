@@ -2,7 +2,9 @@ import Link from "next/link";
 import { Alert, Badge, Button, ButtonLink, EmptyState, Field, PageHeader, Select, Stat } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { addDays, formatDate, platformDay, platformDayStart } from "@/lib/time";
-import { categoriesForDay, listPublishedForDay, userBestScores, userStreak, type ChallengeCard } from "@/server/challenges";
+import { DIFFICULTY_LABEL, categoriesForDay, listPublishedForDay, userBestScores, type ChallengeCard } from "@/server/challenges";
+import { ensureDailyChallenge } from "@/server/daily-challenge";
+import { engagementSummary, LEVEL_GROUPS } from "@/server/engagement";
 import { LEVELS, levelLabel, listSubjects } from "@/server/reference";
 import { minutesLabel } from "./format";
 
@@ -21,8 +23,9 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
   const subjectId = typeof sp.subject === "string" && /^\d+$/.test(sp.subject) ? Number(sp.subject) : undefined;
 
   const user = await getCurrentUser();
+  if (isToday) await Promise.all(LEVEL_GROUPS.map((l) => ensureDailyChallenge(l))); // normally built by the daily job already
   const [cards, categories, subjects] = await Promise.all([listPublishedForDay(day, { category: category || undefined, level: level || undefined, subjectId }), categoriesForDay(day), listSubjects()]);
-  const [scores, streak] = user ? await Promise.all([userBestScores(user.id, cards.map((c) => c.id)), userStreak(user.id)]) : [new Map(), 0];
+  const [scores, streak] = user ? await Promise.all([userBestScores(user.id, cards.map((c) => c.id)), engagementSummary(user.id).then((s) => s.streak)]) : [new Map(), 0];
 
   const grouped = new Map<string, ChallengeCard[]>();
   for (const c of cards) grouped.set(c.category, [...(grouped.get(c.category) ?? []), c]);
@@ -39,7 +42,7 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
       <PageHeader
         eyebrow={isToday ? "Today" : formatDate(day)}
         title={isToday ? "Daily challenges" : `Challenges for ${formatDate(day)}`}
-        description={isToday ? "New quizzes every day, set by tutors and reviewed by TutorLink-NG. Answers are checked on our servers and only your best attempt per challenge counts for the leaderboard." : "This day has closed. Scores shown are your best submitted attempts."}
+        description={isToday ? "New quizzes every day from TutorLink-NG and its tutors. Answers are checked on our servers and only your best attempt per challenge counts for the leaderboard." : "This day has closed. Scores shown are your best submitted attempts."}
         action={
           <div className="flex flex-wrap gap-2">
             {isToday ? (
@@ -60,7 +63,7 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
 
       {user ? (
         <div className="mb-6 grid gap-3 sm:grid-cols-3">
-          <Stat label="Your streak" value={`${streak} day${streak === 1 ? "" : "s"}`} hint={streak > 0 ? "Consecutive days with a submitted attempt" : "Submit any challenge today to start a streak"} tone="teal" />
+          <Stat label="Your streak" value={`${streak} day${streak === 1 ? "" : "s"}`} hint={streak > 0 ? "Learning days in a row on TutorLink 365" : "Finish a challenge, game or lesson to start one"} tone="teal" />
           <Stat label="Challenges today" value={cards.length} hint={`${grouped.size} categor${grouped.size === 1 ? "y" : "ies"}`} />
           <Stat label="Attempted" value={[...scores.values()].filter((s) => s.attempts > 0).length} hint="On this day" />
         </div>
@@ -127,9 +130,9 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
           title={isToday ? "No challenges published yet today" : "No challenges on this day"}
           description={isToday ? "Tutors schedule challenges a day ahead and TutorLink-NG reviews them. Check back later or try clearing the filters." : "Try another day or clear the filters."}
           action={
-            user?.isTutor ? (
-              <ButtonLink href="/tutor/challenges/new" variant="secondary">
-                Create a challenge
+            user?.isStudent ? (
+              <ButtonLink href="/dashboard/365" variant="secondary">
+                Open TutorLink 365
               </ButtonLink>
             ) : undefined
           }
@@ -164,6 +167,10 @@ export default async function ChallengesPage({ searchParams }: PageProps<"/chall
                             <dd>{c.subjectName}</dd>
                           </div>
                         )}
+                        <div>
+                          <dt className="sr-only">Difficulty</dt>
+                          <dd>{DIFFICULTY_LABEL[c.difficulty]}</dd>
+                        </div>
                         {c.level && (
                           <div>
                             <dt className="sr-only">Level</dt>

@@ -13,23 +13,25 @@
  * free of database and server-only imports.
  */
 
-export const CATEGORY_KEYS = ["bookings", "payments", "account", "rewards", "messages_admin"] as const;
+export const CATEGORY_KEYS = ["bookings", "messages", "payments", "account", "learning", "rewards", "opportunities", "messages_admin"] as const;
 export type CategoryKey = (typeof CATEGORY_KEYS)[number];
 
 export type CategoryMeta = {
   key: CategoryKey;
   label: string;
   description: string;
-  /** Default when the user has no stored preference for this category. */
+  /** Email default when the user has no stored preference for this category. */
   defaultOn: boolean;
+  /** Push default, for people who have turned push on for a device. */
+  pushDefault?: boolean;
 };
 
 /**
- * Settings-page metadata, in display order. Everything here defaults ON: each category
+ * Settings-page metadata, in display order. Most default ON for email: each such category
  * carries something a person needs to know (a session, money, account access, a reward,
- * a moderation decision). There is no promotional category — nothing in the codebase
- * sends marketing email, and a toggle for mail we never send would be a lie. Any future
- * promotional type must come with its own category defaulting to OFF.
+ * a moderation decision). Daily learning reminders and opportunities default OFF for email and
+ * reach people in the app and by push instead. Newsletters are not here: they have their own
+ * list and unsubscribe link (server/newsletter.ts), so leaving them never stops these.
  */
 export const CATEGORIES: readonly CategoryMeta[] = [
   {
@@ -37,6 +39,12 @@ export const CATEGORIES: readonly CategoryMeta[] = [
     label: "Sessions and bookings",
     description: "Requests, confirmations, cancellations, reschedules, reminders and reviews.",
     defaultOn: true,
+  },
+  {
+    key: "messages",
+    label: "Messages from tutors and students",
+    description: "New chat messages and price offers. At most one every ten minutes for each conversation.",
+    defaultOn: false,
   },
   {
     key: "payments",
@@ -51,10 +59,22 @@ export const CATEGORIES: readonly CategoryMeta[] = [
     defaultOn: true,
   },
   {
+    key: "learning",
+    label: "TutorLink 365 reminders",
+    description: "Morning and evening streak reminders, and news about streak protection.",
+    defaultOn: false,
+  },
+  {
     key: "rewards",
     label: "Rewards and referrals",
-    description: "Referral milestones, challenge results, leaderboard placements and reward decisions.",
+    description: "Learning milestones, referral milestones, challenge results, leaderboard placements and reward decisions.",
     defaultOn: true,
+  },
+  {
+    key: "opportunities",
+    label: "Learning opportunities",
+    description: "Competitions, scholarships, new resources and updates on rewards you redeemed.",
+    defaultOn: false,
   },
   {
     key: "messages_admin",
@@ -77,6 +97,19 @@ export const TYPE_CATEGORIES: Readonly<Record<string, CategoryKey>> = {
   "booking.reminder": "bookings",
   "booking.rescheduled": "bookings",
   "review.new": "bookings",
+
+  // messages: chat and offers
+  "chat.message": "messages",
+  "chat.offer": "messages",
+
+  // learning: TutorLink 365
+  "streak.morning": "learning",
+  "streak.evening": "learning",
+  "streak.protected": "learning",
+  "achievement.milestone": "rewards",
+  "achievement.badge": "rewards",
+  "opportunity.new": "opportunities",
+  "opportunity.update": "opportunities",
 
   // payments — money in, money out, plans
   "booking.payment_failed": "payments", // payment outcome, not a schedule change
@@ -149,6 +182,21 @@ export function categoryEnabledFor(user: { emailPrefs?: Record<string, boolean> 
 export function emailEnabledFor(user: { emailPrefs?: Record<string, boolean> | null }, type: string): boolean {
   const key = categoryForType(type);
   return key ? categoryEnabledFor(user, key) : false;
+}
+
+/** Push goes to devices the person registered, for categories they have not switched off. */
+export function pushCategoryOn(user: { pushPrefs?: Record<string, boolean> | null }, key: CategoryKey): boolean {
+  const stored = user.pushPrefs?.[key];
+  return typeof stored === "boolean" ? stored : (categoryMeta(key).pushDefault ?? true);
+}
+export function pushEnabledFor(user: { pushPrefs?: Record<string, boolean> | null }, type: string): boolean {
+  const key = categoryForType(type);
+  return key ? pushCategoryOn(user, key) : false;
+}
+export function effectivePushPrefs(user: { pushPrefs?: Record<string, boolean> | null }): Record<CategoryKey, boolean> {
+  const out = {} as Record<CategoryKey, boolean>;
+  for (const c of CATEGORIES) out[c.key] = pushCategoryOn(user, c.key);
+  return out;
 }
 
 /** Current effective settings for the preferences UI. */

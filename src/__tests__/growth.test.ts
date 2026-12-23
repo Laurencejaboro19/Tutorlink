@@ -4,11 +4,11 @@ import { db } from "@/db";
 import { attempts, bookings, creditEntries, engagementEvents, leaderboardCycles, leaderboardResults, packages, referralEvents, referrals, studentRewards, subjects, subscriptions, tutorProfiles, tutorRewards } from "@/db/schema";
 import { DomainError } from "@/lib/result";
 import { addDays, platformDay } from "@/lib/time";
-import { createChallenge, getAttemptQuestions, reviewChallenge, startAttempt, submitAttempt, submitForReview, type ChallengeInput } from "@/server/challenges";
+import { createChallenge, getAttemptQuestions, reviewChallenge, staffPublish, staffSaveChallenge, startAttempt, submitAttempt, submitForReview, type ChallengeInput } from "@/server/challenges";
 import { creditBalance, issueCredit, redeemCredit, reverseCredit } from "@/server/credits";
 import { approveTutorReward, distributeRewards, ensureOpenCycle, finalizeCycle, liveStandings } from "@/server/leaderboards";
 import { onOnboardingComplete, onSessionCompleted } from "@/server/referrals";
-import { createUser, truncateAll } from "./setup";
+import { createUser, givePlan, truncateAll } from "./setup";
 
 /* ---------------- helpers ---------------- */
 
@@ -34,11 +34,12 @@ function input(over: Partial<ChallengeInput> = {}): ChallengeInput {
   };
 }
 
-/** Admin-created challenges publish directly on submit. */
+/** An official challenge, written and published by staff. */
 async function publishedChallenge(over: Partial<ChallengeInput> = {}) {
   const admin = await createUser({ adminRole: "super", isTutor: true });
-  const c = await createChallenge(admin.id, input(over));
-  const pub = await submitForReview(admin.id, c.id);
+  const actor = { id: admin.id, adminRole: "super" as const };
+  const c = await staffSaveChallenge(actor, null, input(over));
+  const pub = await staffPublish(actor, c.id);
   expect(pub.status).toBe("published");
   return { admin, challenge: pub };
 }
@@ -78,7 +79,8 @@ beforeEach(async () => {
 
 describe("challenge authoring", () => {
   it("validates questions server-side", async () => {
-    const tutor = await createUser({ isTutor: true });
+    const tutor = await createUser({ roles: ["tutor"] });
+    await givePlan(tutor.id);
     await expect(createChallenge(tutor.id, input({ questions: [] }))).rejects.toThrow(DomainError);
     await expect(createChallenge(tutor.id, input({ questions: [{ ...q(10), options: [{ key: "A", text: "only" }] }] }))).rejects.toThrow(/between 2 and 6/);
     await expect(createChallenge(tutor.id, input({ questions: [q(10, "Z")] }))).rejects.toThrow(/exactly one correct/);
@@ -92,8 +94,9 @@ describe("challenge authoring", () => {
 
   it("prevents duplicate published challenges per creator/category/day", async () => {
     const { admin } = await publishedChallenge();
-    const second = await createChallenge(admin.id, input({ title: "Another" }));
-    await expect(submitForReview(admin.id, second.id)).rejects.toThrow(/already has a published challenge/);
+    const actor = { id: admin.id, adminRole: "super" as const };
+    const second = await staffSaveChallenge(actor, null, input({ title: "Another" }));
+    await expect(staffPublish(actor, second.id)).rejects.toThrow(/already has a published challenge/);
   });
 });
 
@@ -294,12 +297,13 @@ describe("leaderboards", () => {
     const [{ n }] = await db.select({ n: count() }).from(creditEntries);
     expect(n).toBe(1);
   });
-  it("awards the top Free-plan creator a pending Premium month; approval grants it once", async () => {
+  it("awards the top creator who is back on the Free plan a pending Premium month; approval grants it once", async () => {
     const cycle = await endedCycle();
     const inside = addDays(new Date(), -5);
     const admin = await createUser({ adminRole: "moderator" });
     const tutor = await createUser({ isTutor: true });
     await db.insert(tutorProfiles).values({ userId: tutor.id });
+    const paid = await givePlan(tutor.id);
     const ids: string[] = [];
     for (const cat of ["Maths", "Physics"]) {
       const c = await createChallenge(tutor.id, input({ category: cat }));
@@ -307,6 +311,7 @@ describe("leaderboards", () => {
       expect((await reviewChallenge(admin.id, c.id, "approve")).status).toBe("published");
       ids.push(c.id);
     }
+    await db.delete(subscriptions).where(eq(subscriptions.id, paid.id)); // the plan ended; what was published stays
     // 10 unique participants, each completing both challenges (≥ 2 attempts so the new-account heuristic keeps them)
     for (let i = 0; i < 10; i++) {
       const s = await createUser({ isStudent: true });

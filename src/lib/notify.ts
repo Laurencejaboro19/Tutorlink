@@ -1,8 +1,8 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { notifications, users } from "@/db/schema";
-import { categoryForType, emailEnabledFor } from "./notification-prefs";
+import { categoryForType, emailEnabledFor, pushEnabledFor } from "./notification-prefs";
 
 /**
  * In-app notification. dedupeKey makes retries/webhook replays safe.
@@ -21,7 +21,7 @@ export async function notify(
   tx?: Tx,
 ) {
   const exec = tx ?? db;
-  const email = await decideEmail(exec, n.userId, n.type);
+  const { email, push } = await decide(exec, n.userId, n.type);
   await exec
     .insert(notifications)
     .values({
@@ -31,17 +31,30 @@ export async function notify(
       emailStatus: email.status,
       emailQueuedAt: email.status === "queued" ? new Date() : null,
       emailError: email.reason ?? null,
+      pushStatus: push ? "queued" : null,
     })
     .onConflictDoNothing({ target: notifications.dedupeKey });
 }
 
-async function decideEmail(exec: Tx | typeof db, userId: string, type: string): Promise<{ status: "queued" | "skipped"; reason?: string }> {
-  if (!categoryForType(type)) return { status: "skipped", reason: "Notification type is in-app only." };
+type EmailDecision = { status: "queued" | "skipped"; reason?: string };
+
+async function decide(exec: Tx | typeof db, userId: string, type: string): Promise<{ email: EmailDecision; push: boolean }> {
+  if (!categoryForType(type)) return { email: { status: "skipped", reason: "Notification type is in-app only." }, push: false };
   const [recipient] = await exec
-    .select({ emailPrefs: users.emailPrefs, emailVerifiedAt: users.emailVerifiedAt, deletedAt: users.deletedAt })
+    .select({
+      emailPrefs: users.emailPrefs,
+      pushPrefs: users.pushPrefs,
+      emailVerifiedAt: users.emailVerifiedAt,
+      deletedAt: users.deletedAt,
+      hasDevice: sql<boolean>`exists (select 1 from push_subscriptions s where s.user_id = "users"."id")`,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
+  return { email: decideEmail(recipient, type), push: !!recipient?.hasDevice && !recipient.deletedAt && pushEnabledFor(recipient, type) };
+}
+
+function decideEmail(recipient: { emailPrefs: Record<string, boolean>; emailVerifiedAt: Date | null; deletedAt: Date | null } | undefined, type: string): EmailDecision {
   if (!recipient) return { status: "skipped", reason: "Recipient not found." };
   if (recipient.deletedAt) return { status: "skipped", reason: "Recipient account was deleted." };
   if (!recipient.emailVerifiedAt) return { status: "skipped", reason: "Email address is not verified." };

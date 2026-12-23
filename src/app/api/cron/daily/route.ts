@@ -9,6 +9,10 @@ import { recomputeAllRanks } from "@/server/ranking";
 import { expireSubscriptions } from "@/server/subscriptions";
 import { verificationHousekeeping } from "@/server/verification";
 import { expireAccess } from "@/server/access";
+import { expireCredits } from "@/server/credits";
+import { buildDailyChallenges } from "@/server/daily-challenge";
+import { autoProtectStreaks } from "@/server/engagement";
+import { cleanGames } from "@/server/games";
 import { expireStaleOffers } from "@/server/chat";
 import { sendHealthAlerts } from "@/server/monitoring";
 
@@ -34,6 +38,10 @@ export async function GET(req: Request) {
       ["verification", verificationHousekeeping],
       ["access", expireAccess],
       ["expiredOffers", expireStaleOffers],
+      ["expiredCredits", () => expireCredits()],
+      ["dailyChallenges", () => buildDailyChallenges()],
+      ["protectedStreaks", () => autoProtectStreaks()],
+      ["oldGameRounds", cleanGames],
       // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
       ["emails", () => flushEmailQueue({ limit: 200 })],
       // Last, so it sees the outcome of the steps above on the next day's run.

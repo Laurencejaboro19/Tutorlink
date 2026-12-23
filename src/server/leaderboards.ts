@@ -162,7 +162,7 @@ function rankedSql(cycle: { startsAt: Date; endsAt: Date }, scope: Scope, scopeK
     )
     select agg.user_id, agg.points, agg.correct_count, agg.total_duration_seconds, agg.first_submission_at, agg.attempts_count,
       (row_number() over (order by agg.points desc, agg.correct_count desc, agg.total_duration_seconds asc, agg.first_submission_at asc, agg.user_id asc))::int as rank,
-      coalesce(u.display_name, split_part(u.full_name, ' ', 1)) as display_name,
+      tl_public_name(u.id) as display_name,
       ci.name as city, st.name as state
     from agg
     join users u on u.id = agg.user_id
@@ -224,7 +224,7 @@ export async function cycleResults(opts: { cycleId: string; scope: Scope; scopeK
       .select({
         rank: leaderboardResults.rank,
         userId: leaderboardResults.userId,
-        displayName: sql<string>`coalesce(${users.displayName}, split_part(${users.fullName}, ' ', 1))`,
+        displayName: sql<string>`tl_public_name(${users.id})`,
         city: cities.name,
         state: states.name,
         points: leaderboardResults.points,

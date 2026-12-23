@@ -40,9 +40,23 @@ export const settingDefaults = {
   // Challenges
   "challenge.default_time_limit_seconds": 600,
   "challenge.default_max_attempts": 1,
-  "challenge.require_review_for_tutor_challenges": true,
   "challenge.daily_cutoff_timezone": "Africa/Lagos",
   "challenge.max_attempts_per_user_per_day": 10, // anti-abuse
+
+  // TutorLink 365 (milestones, badges, rewards and games have their own tables; see Admin → TutorLink 365)
+  "engagement.auto_daily_challenge": true, // build an official challenge per level every day from the reviewed question bank
+  "engagement.daily_questions": 5,
+  "engagement.min_answered_pct": 60, // share of questions answered before a challenge counts as a learning day
+  "engagement.game_pass_pct": 50, // share of a game round to get right before it counts
+  "engagement.games_per_day": 10, // rounds of each game per person per day
+  "engagement.protection_min_streak": 3, // streak needed before a token can be used
+  "engagement.protection_per_month": 2, // tokens a person can use per calendar month
+  "engagement.protection_max_balance": 3, // tokens a person can hold
+  "engagement.leaderboards_enabled": true,
+  "engagement.leaderboard_size": 50,
+  "engagement.reminders_enabled": true,
+  "engagement.morning_hour": 8, // default reminder hours, in each person's own timezone
+  "engagement.evening_hour": 19,
 
   // Leaderboards & rewards
   "leaderboard.cycle_days": 30,

@@ -762,8 +762,8 @@ export async function listChallenges(f: { status?: string; q?: string; page?: nu
   const where = conds.length ? and(...conds) : undefined;
   const attemptsCount = sql<number>`(select count(*) from ${attempts} where ${attempts.challengeId} = ${challenges.id})`;
   const [rows, [{ n }]] = await Promise.all([
-    db.select({ challenge: challenges, creatorEmail: users.email, creatorName: users.fullName, attempts: attemptsCount }).from(challenges).innerJoin(users, eq(users.id, challenges.creatorId)).where(where).orderBy(desc(challenges.createdAt)).limit(p.limit).offset(p.offset),
-    db.select({ n: count() }).from(challenges).innerJoin(users, eq(users.id, challenges.creatorId)).where(where),
+    db.select({ challenge: challenges, creatorEmail: users.email, creatorName: users.fullName, attempts: attemptsCount }).from(challenges).leftJoin(users, eq(users.id, challenges.creatorId)).where(where).orderBy(desc(challenges.createdAt)).limit(p.limit).offset(p.offset),
+    db.select({ n: count() }).from(challenges).leftJoin(users, eq(users.id, challenges.creatorId)).where(where),
   ]);
   return paged(rows.map((r) => ({ ...r, attempts: Number(r.attempts) })), n, p.current);
 }
@@ -773,7 +773,7 @@ export async function getChallengeDetailForAdmin(id: string) {
   const c = await db.query.challenges.findFirst({ where: eq(challenges.id, id) });
   if (!c) return null;
   const [creator, qs, [stats], trail] = await Promise.all([
-    db.query.users.findFirst({ where: eq(users.id, c.creatorId), columns: { id: true, email: true, fullName: true, isTutor: true } }),
+    c.creatorId === null ? null : db.query.users.findFirst({ where: eq(users.id, c.creatorId), columns: { id: true, email: true, fullName: true, isTutor: true } }),
     db.select().from(questions).where(eq(questions.challengeId, id)).orderBy(asc(questions.position)),
     db
       .select({
@@ -796,7 +796,7 @@ export async function archiveChallenge(actor: AdminActor, id: string, reason: st
     if (c.status === "archived") throw new DomainError("Already archived.");
     await tx.update(challenges).set({ status: "archived", reviewedBy: actor.id, reviewNote: reason.trim() || c.reviewNote, updatedAt: new Date() }).where(eq(challenges.id, id));
     await audit({ actorId: actor.id, actorRole: role, action: "admin.challenge.archived", targetType: "challenge", targetId: id, before: { status: c.status }, after: { status: "archived", reason } }, tx);
-    await notify({ userId: c.creatorId, type: "challenge.archived", title: `Challenge “${c.title}” was archived`, body: reason.trim() || "An administrator archived this challenge.", href: "/tutor/challenges", dedupeKey: `challenge:archived:${id}` }, tx);
+    if (c.creatorId) await notify({ userId: c.creatorId, type: "challenge.archived", title: `Challenge “${c.title}” was archived`, body: reason.trim() || "An administrator archived this challenge.", href: "/tutor/challenges", dedupeKey: `challenge:archived:${id}` }, tx);
   });
 }
 
@@ -960,7 +960,7 @@ export async function listReports(f: { status?: string; type?: string; page?: nu
 export type ResolvedTarget =
   | { type: "user"; href: string; label: string; user: { id: string; email: string; fullName: string; status: string; isTutor: boolean } }
   | { type: "booking"; href: string; label: string; booking: { id: string; status: string; studentId: string; tutorId: string; startsAt: Date } }
-  | { type: "challenge"; href: string; label: string; challenge: { id: string; title: string; status: string; creatorId: string } }
+  | { type: "challenge"; href: string; label: string; challenge: { id: string; title: string; status: string; creatorId: string | null } }
   | { type: "review"; href: string; label: string; review: { id: string; rating: number; comment: string | null; status: string; tutorId: string; studentId: string } }
   | { type: "message"; href: string; label: string }
   | { type: "missing"; href: null; label: string };
@@ -1049,6 +1049,19 @@ export async function createReport(reporterId: string, input: { targetType: Repo
 /* ------------------------------------------------------------------ */
 
 export const settingDescriptions: Record<SettingKey, string> = {
+  "engagement.auto_daily_challenge": "Publish an official challenge for every level each day, built from the question bank.",
+  "engagement.daily_questions": "Questions in the automatic daily challenge.",
+  "engagement.min_answered_pct": "Percent of questions a student must answer before a challenge counts as a learning day.",
+  "engagement.game_pass_pct": "Percent of a game round a student must get right before it counts as a learning day.",
+  "engagement.games_per_day": "Rounds of each game one student can play per day.",
+  "engagement.protection_min_streak": "Streak length needed before a protection token can be used.",
+  "engagement.protection_per_month": "Protection tokens one student can use per calendar month.",
+  "engagement.protection_max_balance": "Protection tokens one student can hold at once.",
+  "engagement.leaderboards_enabled": "Show the TutorLink 365 leaderboards.",
+  "engagement.leaderboard_size": "Places shown on each TutorLink 365 leaderboard.",
+  "engagement.reminders_enabled": "Send the morning and evening streak reminders.",
+  "engagement.morning_hour": "Hour of the morning reminder (4 to 12) for students who have not chosen their own.",
+  "engagement.evening_hour": "Hour of the evening reminder (13 to 23) for students who have not chosen their own.",
   "verification.valid_days": "How many days an approved verification lasts before the person verifies again.",
   "verification.frame_retention_days": "Camera pictures from identity checks are deleted this many days after a decision.",
   "verification.document_retention_days": "Identity document files are deleted this many days after a decision. The decision itself is kept.",
@@ -1073,7 +1086,6 @@ export const settingDescriptions: Record<SettingKey, string> = {
   "credits.max_redeem_pct_of_booking": "Largest share of a booking's price that can be paid with credits.",
   "challenge.default_time_limit_seconds": "Default time limit for a new challenge, in seconds.",
   "challenge.default_max_attempts": "Default number of attempts a student gets per challenge.",
-  "challenge.require_review_for_tutor_challenges": "When on, tutor-created challenges must be approved by a moderator before publishing.",
   "challenge.daily_cutoff_timezone": "Time zone that defines the platform day for daily challenges.",
   "challenge.max_attempts_per_user_per_day": "Anti-abuse cap on challenge attempts per user per day.",
   "leaderboard.cycle_days": "Length of a leaderboard cycle, in days.",
@@ -1129,8 +1141,8 @@ export function coerceSettingValue(key: SettingKey, raw: string | undefined): un
   return s;
 }
 
-export async function updateSetting(actor: AdminActor, key: string, raw: string | undefined) {
-  const role = requirePermission(actor, "settings.manage");
+export async function updateSetting(actor: AdminActor, key: string, raw: string | undefined, need: "settings.manage" | "engagement.manage" = "settings.manage") {
+  const role = requirePermission(actor, need);
   if (!(key in settingDefaults)) throw new DomainError("Unknown setting.");
   const k = key as SettingKey;
   const value = coerceSettingValue(k, raw);

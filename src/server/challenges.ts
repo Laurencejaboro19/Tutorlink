@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { attempts, challenges, engagementEvents, exams, questions, subjects, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -8,14 +8,21 @@ import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { addDays, platformDay, platformDayStart } from "@/lib/time";
+import { can } from "./access";
+import { requirePermission, type AdminActor } from "./admin";
+import { recordActivity } from "./engagement";
+import { entitlement } from "./plans";
 
 /**
  * Daily challenge engine.
  *
  * Lifecycle: draft ─(submit)─▶ in_review ─(admin approve)─▶ published ─▶ archived
  *                              └(admin reject)─▶ rejected ─(edit)─▶ draft
- * Admin-created challenges may publish directly. Tutor challenges need review unless
- * `challenge.require_review_for_tutor_challenges` is false.
+ * Who may author: tutors whose paid plan includes `challenge.create` (plan_entitlements) and who
+ * are verified, up to the plan's monthly limit; free tutors cannot create, edit, submit or manage
+ * anything here. Every tutor challenge is approved by staff before it is public. Official
+ * challenges are written by staff holding `challenges.manage`, or built each day from the
+ * question bank (server/daily-challenge.ts). Database triggers enforce the same rules.
  *
  * Attempt window: a challenge is attemptable during its `scheduledFor` platform day
  * (Africa/Lagos, 00:00:00–23:59:59). Each attempt's deadline is
@@ -45,6 +52,7 @@ export type ChallengeInput = {
   description?: string | null;
   category: string;
   subjectId?: number | null;
+  difficulty?: Difficulty;
   level?: "primary" | "junior_secondary" | "senior_secondary" | "tertiary" | "adult" | "postgraduate" | "professional" | null;
   examId?: number | null;
   scheduledFor: string; // YYYY-MM-DD platform day
@@ -52,6 +60,10 @@ export type ChallengeInput = {
   maxAttempts: number;
   questions: QuestionInput[];
 };
+
+export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
 export type Challenge = typeof challenges.$inferSelect;
 export type Attempt = typeof attempts.$inferSelect;
@@ -135,9 +147,29 @@ function questionRows(challengeId: string, qs: QuestionInput[]) {
 /* Authoring                                                           */
 /* ------------------------------------------------------------------ */
 
+/** May this tutor author challenges right now? Plan entitlement first, then verification, then the monthly limit. */
+export async function challengeAllowance(tutorId: string, exec: Tx | typeof db = db): Promise<{ ok: boolean; reason: string | null; used: number; limit: number | null }> {
+  const ent = await entitlement(tutorId, "challenge.create", exec);
+  if (!ent.allowed) return { ok: false, reason: "Creating challenges is part of the paid tutor plans.", used: 0, limit: 0 };
+  const access = await can(tutorId, "challenge.create", {}, exec);
+  if (!access.ok) return { ok: false, reason: access.message, used: 0, limit: ent.monthlyLimit };
+  const month = `${platformDay().slice(0, 7)}-01`;
+  const [{ n }] = await exec.select({ n: count() }).from(challenges).where(and(eq(challenges.creatorId, tutorId), eq(challenges.official, false), gte(challenges.createdAt, platformDayStart(month))));
+  if (ent.monthlyLimit !== null && n >= ent.monthlyLimit) return { ok: false, reason: `Your plan includes ${ent.monthlyLimit} new challenges a month, and you have used them all.`, used: n, limit: ent.monthlyLimit };
+  return { ok: true, reason: null, used: n, limit: ent.monthlyLimit };
+}
+
+/** Free tutors must not manage challenges at all, so every authoring call starts here. */
+async function assertAuthor(tutorId: string, exec: Tx | typeof db, creating = false) {
+  const a = await challengeAllowance(tutorId, exec);
+  if (!a.ok && (creating || a.used === 0)) throw new DomainError(a.reason!, "entitlement");
+}
+
 export async function createChallenge(creatorId: string, input: ChallengeInput) {
   validateChallengeInput(input);
   return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`challenge-author:${creatorId}`}))`);
+    await assertAuthor(creatorId, tx, true);
     const [row] = await tx
       .insert(challenges)
       .values({
@@ -147,6 +179,7 @@ export async function createChallenge(creatorId: string, input: ChallengeInput) 
         category: input.category.trim(),
         subjectId: input.subjectId ?? null,
         level: input.level ?? null,
+        difficulty: input.difficulty ?? "medium",
         examId: input.examId ?? null,
         scheduledFor: input.scheduledFor,
         timeLimitSeconds: input.timeLimitSeconds,
@@ -164,8 +197,9 @@ export async function createChallenge(creatorId: string, input: ChallengeInput) 
 export async function updateChallenge(creatorId: string, id: string, input: ChallengeInput) {
   validateChallengeInput(input);
   return db.transaction(async (tx) => {
+    await assertAuthor(creatorId, tx);
     const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
-    if (!c || c.creatorId !== creatorId) throw new DomainError("Challenge not found.");
+    if (!c || c.official || c.creatorId !== creatorId) throw new DomainError("Challenge not found.");
     if (c.status !== "draft" && c.status !== "rejected") throw new DomainError(`A ${CHALLENGE_STATUS_LABEL[c.status].toLowerCase()} challenge cannot be edited.`);
     const [row] = await tx
       .update(challenges)
@@ -175,6 +209,7 @@ export async function updateChallenge(creatorId: string, id: string, input: Chal
         category: input.category.trim(),
         subjectId: input.subjectId ?? null,
         level: input.level ?? null,
+        difficulty: input.difficulty ?? c.difficulty,
         examId: input.examId ?? null,
         scheduledFor: input.scheduledFor,
         timeLimitSeconds: input.timeLimitSeconds,
@@ -211,26 +246,86 @@ async function publishRow(tx: Tx, c: Challenge, actorId: string, note?: string |
   }
 }
 
-/** Tutor submits for review. Admin creators (or when review is disabled) publish directly. */
+/** Tutor submits for review. Nothing a tutor writes is published without a staff approval. */
 export async function submitForReview(creatorId: string, id: string) {
   return db.transaction(async (tx) => {
+    await assertAuthor(creatorId, tx);
     const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
-    if (!c || c.creatorId !== creatorId) throw new DomainError("Challenge not found.");
+    if (!c || c.official || c.creatorId !== creatorId) throw new DomainError("Challenge not found.");
     if (c.status !== "draft" && c.status !== "rejected") throw new DomainError("Only drafts can be submitted.");
     const [{ n }] = await tx.select({ n: count() }).from(questions).where(eq(questions.challengeId, c.id));
     if (n === 0) throw new DomainError("Add at least one question before submitting.");
     if (challengeWindow(c.scheduledFor).end < new Date()) throw new DomainError("The scheduled day has already passed. Pick a future day.");
-    const creator = await tx.query.users.findFirst({ where: eq(users.id, creatorId), columns: { adminRole: true } });
-    const requireReview = await getSetting("challenge.require_review_for_tutor_challenges");
-    if (creator?.adminRole || !requireReview) {
-      const row = await publishRow(tx, c, creatorId, null);
-      await audit({ actorId: creatorId, action: "challenge.publish", targetType: "challenge", targetId: c.id, before: { status: c.status }, after: { status: "published" } }, tx);
-      return row;
-    }
     const [row] = await tx.update(challenges).set({ status: "in_review", reviewNote: null, updatedAt: new Date() }).where(eq(challenges.id, c.id)).returning();
     await audit({ actorId: creatorId, action: "challenge.submit_for_review", targetType: "challenge", targetId: c.id, before: { status: c.status }, after: { status: "in_review" } }, tx);
     return row;
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Staff authoring                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Create or edit any challenge as staff. New ones are official. A tutor's challenge keeps its
+ * author. A published challenge can be corrected until its day begins or someone has started it.
+ */
+export async function staffSaveChallenge(actor: AdminActor, id: string | null, input: ChallengeInput) {
+  const role = requirePermission(actor, "challenges.manage");
+  validateChallengeInput(input);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.staff_edit', '1', true)`);
+    const values = {
+      title: input.title.trim(),
+      description: input.description?.trim() || null,
+      category: input.category.trim(),
+      subjectId: input.subjectId ?? null,
+      level: input.level ?? null,
+      difficulty: input.difficulty ?? ("medium" as const),
+      examId: input.examId ?? null,
+      scheduledFor: input.scheduledFor,
+      timeLimitSeconds: input.timeLimitSeconds,
+      maxAttempts: input.maxAttempts,
+    };
+    let row: Challenge;
+    if (id) {
+      const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
+      if (!c) throw new DomainError("Challenge not found.");
+      const [{ n }] = await tx.select({ n: count() }).from(attempts).where(eq(attempts.challengeId, id));
+      if (n > 0) throw new DomainError("Students have already started this challenge, so it can no longer be edited. Archive it instead.");
+      [row] = await tx.update(challenges).set({ ...values, updatedAt: new Date() }).where(eq(challenges.id, id)).returning();
+      await tx.delete(questions).where(eq(questions.challengeId, id));
+    } else {
+      [row] = await tx.insert(challenges).values({ ...values, creatorId: actor.id, official: true, status: "draft" }).returning();
+    }
+    await tx.insert(questions).values(questionRows(row.id, input.questions));
+    await audit({ actorId: actor.id, actorRole: role, action: id ? "challenge.staff_edit" : "challenge.staff_create", targetType: "challenge", targetId: row.id, after: { title: row.title, scheduledFor: row.scheduledFor } }, tx);
+    return row;
+  });
+}
+
+/** Publish an official challenge. A future day means it opens by itself at midnight on that day. */
+export async function staffPublish(actor: AdminActor, id: string) {
+  const role = requirePermission(actor, "challenges.manage");
+  return db.transaction(async (tx) => {
+    const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
+    if (!c) throw new DomainError("Challenge not found.");
+    if (!c.official) throw new DomainError("Tutor challenges are approved in the review queue.");
+    if (c.status === "published") return c;
+    if (challengeWindow(c.scheduledFor).end < new Date()) throw new DomainError("The scheduled day has already passed. Pick a future day.");
+    const [{ n }] = await tx.select({ n: count() }).from(questions).where(eq(questions.challengeId, c.id));
+    if (n === 0) throw new DomainError("Add at least one question first.");
+    const row = await publishRow(tx, c, actor.id, null);
+    await audit({ actorId: actor.id, actorRole: role, action: "challenge.publish", targetType: "challenge", targetId: c.id, before: { status: c.status }, after: { status: "published", scheduledFor: c.scheduledFor } }, tx);
+    return row;
+  });
+}
+
+/** Any challenge with its answers, for the staff editor. */
+export async function staffGetChallenge(id: string) {
+  const c = await db.query.challenges.findFirst({ where: eq(challenges.id, id) });
+  if (!c) return null;
+  return { challenge: c, questions: await db.select().from(questions).where(eq(questions.challengeId, id)).orderBy(asc(questions.position)) };
 }
 
 /** Admin review. Exported for the admin module. */
@@ -238,6 +333,7 @@ export async function reviewChallenge(adminId: string, id: string, decision: "ap
   return db.transaction(async (tx) => {
     const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
     if (!c) throw new DomainError("Challenge not found.");
+    if (c.creatorId === adminId) throw new DomainError("Someone else has to review your own challenge.");
     if (c.status !== "in_review") throw new DomainError("Only challenges in review can be approved or rejected.");
     let row: Challenge;
     if (decision === "approve") {
@@ -247,7 +343,7 @@ export async function reviewChallenge(adminId: string, id: string, decision: "ap
       [row] = await tx.update(challenges).set({ status: "rejected", reviewedBy: adminId, reviewNote: note.trim(), updatedAt: new Date() }).where(eq(challenges.id, c.id)).returning();
     }
     await audit({ actorId: adminId, actorRole: "admin", action: `challenge.${decision}`, targetType: "challenge", targetId: c.id, before: { status: c.status }, after: { status: row.status, note } }, tx);
-    await notify(
+    if (c.creatorId) await notify(
       {
         userId: c.creatorId,
         type: "challenge.reviewed",
@@ -266,7 +362,8 @@ export async function reviewChallenge(adminId: string, id: string, decision: "ap
 export async function archiveChallenge(actorId: string, id: string, opts: { admin?: boolean } = {}) {
   return db.transaction(async (tx) => {
     const [c] = await tx.select().from(challenges).where(eq(challenges.id, id)).for("update");
-    if (!c || (!opts.admin && c.creatorId !== actorId)) throw new DomainError("Challenge not found.");
+    if (!c || (!opts.admin && (c.official || c.creatorId !== actorId))) throw new DomainError("Challenge not found.");
+    if (!opts.admin) await assertAuthor(actorId, tx);
     if (c.status === "archived") return c;
     const [row] = await tx.update(challenges).set({ status: "archived", updatedAt: new Date() }).where(eq(challenges.id, c.id)).returning();
     await audit({ actorId, action: "challenge.archive", targetType: "challenge", targetId: c.id, before: { status: c.status }, after: { status: "archived" } }, tx);
@@ -278,7 +375,7 @@ export async function archiveChallenge(actorId: string, id: string, opts: { admi
 /* Reads                                                               */
 /* ------------------------------------------------------------------ */
 
-const creatorName = sql<string>`coalesce(${users.displayName}, split_part(${users.fullName}, ' ', 1))`;
+const creatorName = sql<string>`case when ${challenges.official} then 'TutorLink-NG' else coalesce(${users.displayName}, split_part(${users.fullName}, ' ', 1)) end`;
 
 export type ChallengeCard = {
   id: string;
@@ -292,8 +389,10 @@ export type ChallengeCard = {
   scheduledFor: string;
   timeLimitSeconds: number;
   maxAttempts: number;
-  creatorId: string;
+  creatorId: string | null;
   creatorName: string;
+  official: boolean;
+  difficulty: Difficulty;
   questionCount: number;
   totalPoints: number;
 };
@@ -312,6 +411,8 @@ const cardSelect = {
   maxAttempts: challenges.maxAttempts,
   creatorId: challenges.creatorId,
   creatorName,
+  official: challenges.official,
+  difficulty: challenges.difficulty,
   questionCount: sql<number>`(select count(*)::int from ${questions} q where q.challenge_id = ${challenges.id})`,
   totalPoints: sql<number>`(select coalesce(sum(q.points), 0)::int from ${questions} q where q.challenge_id = ${challenges.id})`,
 };
@@ -325,7 +426,7 @@ export async function listPublishedForDay(day: string, filters: { category?: str
   return db
     .select(cardSelect)
     .from(challenges)
-    .innerJoin(users, eq(users.id, challenges.creatorId))
+    .leftJoin(users, eq(users.id, challenges.creatorId))
     .leftJoin(subjects, eq(subjects.id, challenges.subjectId))
     .leftJoin(exams, eq(exams.id, challenges.examId))
     .where(and(...where))
@@ -344,7 +445,7 @@ export async function getChallengeCard(id: string): Promise<ChallengeCard | null
   const [row] = await db
     .select(cardSelect)
     .from(challenges)
-    .innerJoin(users, eq(users.id, challenges.creatorId))
+    .leftJoin(users, eq(users.id, challenges.creatorId))
     .leftJoin(subjects, eq(subjects.id, challenges.subjectId))
     .leftJoin(exams, eq(exams.id, challenges.examId))
     .where(eq(challenges.id, id))
@@ -376,7 +477,7 @@ export async function listMyChallenges(creatorId: string) {
       completions: sql<number>`(select count(*)::int from ${attempts} a where a.challenge_id = ${challenges.id} and a.status = 'submitted')`,
     })
     .from(challenges)
-    .innerJoin(users, eq(users.id, challenges.creatorId))
+    .leftJoin(users, eq(users.id, challenges.creatorId))
     .leftJoin(subjects, eq(subjects.id, challenges.subjectId))
     .leftJoin(exams, eq(exams.id, challenges.examId))
     .where(eq(challenges.creatorId, creatorId))
@@ -449,8 +550,13 @@ async function finishAttempt(tx: Tx, attempt: Attempt, answers: Record<string, s
     .where(eq(attempts.id, attempt.id))
     .returning();
   if (status === "submitted") {
-    const c = await tx.query.challenges.findFirst({ where: eq(challenges.id, attempt.challengeId), columns: { creatorId: true } });
-    if (c) {
+    const c = await tx.query.challenges.findFirst({ where: eq(challenges.id, attempt.challengeId), columns: { creatorId: true, title: true } });
+    // A real try counts as today's learning: not rushed, and most questions answered.
+    const answeredPct = qs.length ? (Object.keys(clean).length * 100) / qs.length : 0;
+    if (c && durationSeconds >= MIN_VALID_DURATION_SECONDS && answeredPct >= (await getSetting("engagement.min_answered_pct"))) {
+      await recordActivity({ userId: attempt.userId, kind: "challenge", refId: attempt.challengeId, label: c.title, at: now }, tx);
+    }
+    if (c?.creatorId) {
       await tx
         .insert(engagementEvents)
         .values({ challengeId: attempt.challengeId, creatorId: c.creatorId, userId: attempt.userId, kind: "completed", attemptId: attempt.id })
@@ -504,7 +610,7 @@ export async function startAttempt(userId: string, challengeId: string): Promise
       .values({ challengeId: c.id, userId, attemptNo: existing.length + 1, status: "in_progress", startedAt: now, deadlineAt })
       .returning();
     const completedBefore = existing.some((a) => a.status === "submitted");
-    await tx
+    if (c.creatorId) await tx
       .insert(engagementEvents)
       .values({ challengeId: c.id, creatorId: c.creatorId, userId, kind: completedBefore ? "repeat" : "started", attemptId: attempt.id })
       .onConflictDoNothing({ target: [engagementEvents.attemptId, engagementEvents.kind] });
@@ -627,27 +733,6 @@ export async function userScoreSeries(userId: string, limit = 30) {
     .orderBy(desc(sql`max(${attempts.submittedAt})`))
     .limit(limit);
   return rows.reverse().map((r) => r.pct);
-}
-
-/** Consecutive platform days (ending today or yesterday) with ≥1 submitted attempt. */
-export async function userStreak(userId: string): Promise<number> {
-  const rows = await db.execute<{ day: string }>(sql`
-    select distinct to_char(${attempts.submittedAt} at time zone 'Africa/Lagos', 'YYYY-MM-DD') as day
-    from ${attempts}
-    where ${attempts.userId} = ${userId} and ${attempts.status} = 'submitted'
-    order by day desc
-    limit 400`);
-  const days = new Set(rows.rows.map((r) => r.day));
-  if (!days.size) return 0;
-  let cursor = platformDayStart(platformDay());
-  // A streak is still alive if the user played yesterday but not yet today.
-  if (!days.has(platformDay(cursor))) cursor = addDays(cursor, -1);
-  let streak = 0;
-  while (days.has(platformDay(cursor))) {
-    streak++;
-    cursor = addDays(cursor, -1);
-  }
-  return streak;
 }
 
 export type ChallengeStats = {

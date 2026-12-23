@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Logo } from "@/components/ui";
+import { HomeLogo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { listStates, listSubjects } from "@/server/reference";
 import { logoutAction } from "@/server/auth-actions";
@@ -22,7 +22,7 @@ export default async function OnboardingPage() {
     <div className="flex min-h-full flex-1 flex-col bg-ink-50">
       <div className="mx-auto w-full max-w-2xl px-4 py-8">
         <div className="mb-6 flex items-center justify-between">
-          <Logo size={36} />
+          <HomeLogo href="/" size={36} />
           <form action={logoutAction}>
             <button className="text-sm text-ink-500 hover:text-ink-900">Sign out</button>
           </form>

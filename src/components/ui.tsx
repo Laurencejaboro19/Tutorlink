@@ -290,7 +290,7 @@ export function Logo({ size = 36, withWordmark = true, className }: { size?: num
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/logo-512.png" alt="" width={Math.round(size * 1.39)} height={size} style={{ height: size, width: "auto" }} />
+      <img src="/brand/logo-192.webp" alt="" width={Math.round(size * 1.39)} height={size} style={{ height: size, width: "auto" }} />
       {withWordmark && (
         <span className="font-display text-lg font-bold tracking-tight">
           <span className="text-brand-600">Tutor</span>
@@ -299,6 +299,15 @@ export function Logo({ size = 36, withWordmark = true, className }: { size?: num
         </span>
       )}
     </span>
+  );
+}
+
+/** The logo and brand name, always clickable. Without `href` it goes through /start, which knows who is signed in. */
+export function HomeLogo({ href, ...rest }: { href?: string; size?: number; withWordmark?: boolean; className?: string }) {
+  return (
+    <Link href={href ?? "/start"} prefetch={href ? undefined : false} className="inline-flex shrink-0 rounded-[var(--radius-sm)] transition-transform active:scale-95" aria-label="TutorLink-NG home">
+      <Logo {...rest} />
+    </Link>
   );
 }
 

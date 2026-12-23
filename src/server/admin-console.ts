@@ -48,7 +48,7 @@ export async function listAdmins() {
       status: users.status,
       mfaEnabledAt: users.mfaEnabledAt,
       lastSeenAt: users.lastSeenAt,
-      sessions: sql<number>`(select count(*) from ${sessions} s where s.user_id = ${users.id} and s.expires_at > now())`,
+      sessions: sql<number>`(select count(*) from ${sessions} s where s.user_id = "users"."id" and s.expires_at > now())`,
     })
     .from(users)
     .where(and(isNotNull(users.adminRole), isNull(users.deletedAt)))

@@ -6,12 +6,16 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "./index";
-import { cities, courseCategories, educationLevels, exams, lgas, states, subjects, subscriptionPlans } from "./schema";
+import { bankRows } from "../data/question-bank";
+import { cities, courseCategories, educationLevels, exams, lgas, questionBank, states, subjects, subscriptionPlans } from "./schema";
 import { categoriesSeed, coursesSeed, educationLevelsSeed } from "./seed-data/catalogue";
 import lgaData from "./seed-data/nigeria-lgas.json";
 import { curatedCities, examsSeed, subjectsSeed } from "./seed-data/nigeria-cities";
 
 export async function seedReferenceData() {
+  // Starter questions for the daily challenge. Staff edits are kept: existing keys are not touched.
+  await db.insert(questionBank).values(bankRows()).onConflictDoNothing({ target: questionBank.key });
+
   // States + LGAs
   for (const s of lgaData as { name: string; code: string; lgas: string[] }[]) {
     const [state] = await db

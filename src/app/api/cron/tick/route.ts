@@ -1,0 +1,40 @@
+import { runCronJob } from "@/lib/cron";
+import { localParts, platformDay } from "@/lib/time";
+import { expireHolds } from "@/server/bookings";
+import { buildDailyChallenges } from "@/server/daily-challenge";
+import { flushEmailQueue } from "@/server/email-queue";
+import { autoProtectStreaks } from "@/server/engagement";
+import { flushPushQueue } from "@/server/push";
+import { sendStreakReminders } from "@/server/reminders";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+/**
+ * Every 15 minutes (vercel.json → schedules). Time-of-day work lives here because the daily job
+ * runs only once. Each quarter hour has its own run key, so a retry never repeats it, and each
+ * step has its own guard against doing the same thing twice.
+ */
+export async function GET(req: Request) {
+  const now = new Date();
+  const { minute } = localParts(now);
+  const slot = Math.floor(minute / 15);
+  return runCronJob(req, "tick", `tick:${platformDay(now)}:${slot}`, async () => {
+    const outcome: Record<string, unknown> = {};
+    const steps: [string, () => Promise<unknown>][] = [
+      ...(slot < 4 ? ([["dailyChallenges", () => buildDailyChallenges(now)], ["protected", () => autoProtectStreaks(now)]] as [string, () => Promise<unknown>][]) : []),
+      ["expiredHolds", expireHolds],
+      ["reminders", () => sendStreakReminders(now)],
+      ["push", () => flushPushQueue()],
+      ["emails", () => flushEmailQueue({ limit: 40 })],
+    ];
+    for (const [key, fn] of steps) {
+      try {
+        outcome[key] = await fn();
+      } catch (e) {
+        outcome[`${key}Error`] = e instanceof Error ? e.message : String(e);
+      }
+    }
+    return outcome;
+  });
+}

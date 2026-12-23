@@ -115,6 +115,8 @@ export const creditTypeEnum = pgEnum("credit_type", [
   "redemption",
   "reversal",
   "adjustment",
+  "streak_reward", // TutorLink 365 milestones
+  "reward_redemption", // credits spent on a reward item
 ]);
 export const creditStatusEnum = pgEnum("credit_status", [
   "pending",
@@ -195,6 +197,8 @@ export const users = pgTable(
     // Which notification categories also go out by email. See lib/notification-prefs.ts
     // for the categories and defaults; an absent key means "use the default".
     emailPrefs: jsonb("email_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
+    // Same shape as emailPrefs, for push notifications on registered devices.
+    pushPrefs: jsonb("push_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
     // Appearance: "light" | "dark" | "system". Synced to the browser so it follows the user across devices.
     themePref: varchar("theme_pref", { length: 8 }).notNull().default("system"),
     // Admin two-step sign-in (TOTP). Secret is AES-GCM encrypted (lib/crypto); recovery codes are sha256 hashes.
@@ -827,9 +831,11 @@ export const challenges = pgTable(
   "challenges",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    creatorId: uuid("creator_id")
-      .notNull()
-      .references(() => users.id),
+    // Null for the daily challenge the platform builds from the reviewed question bank.
+    creatorId: uuid("creator_id").references(() => users.id),
+    // Set by TutorLink-NG staff (or built automatically), as opposed to a tutor's challenge.
+    official: boolean("official").notNull().default(false),
+    difficulty: varchar("difficulty", { length: 10 }).$type<"easy" | "medium" | "hard">().notNull().default("medium"),
     title: varchar("title", { length: 140 }).notNull(),
     description: text("description"),
     subjectId: integer("subject_id").references(() => subjects.id),
@@ -853,6 +859,10 @@ export const challenges = pgTable(
     uniqueIndex("challenges_daily_uq")
       .on(t.creatorId, t.category, t.scheduledFor)
       .where(sql`status = 'published'`),
+    // one automatic daily challenge per level per day
+    uniqueIndex("challenges_auto_uq")
+      .on(t.level, t.scheduledFor)
+      .where(sql`creator_id is null`),
   ],
 );
 
@@ -1063,12 +1073,17 @@ export const notifications = pgTable(
     emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
     emailAttempts: smallint("email_attempts").notNull().default(0),
     emailError: text("email_error"),
+    // Push fan-out: null when the person has no device registered or switched the category off.
+    pushStatus: emailStatusEnum("push_status"),
+    pushAttempts: smallint("push_attempts").notNull().default(0),
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("notifications_dedupe_uq").on(t.dedupeKey),
     index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt),
     index("notifications_email_queue_idx").on(t.emailStatus, t.emailQueuedAt),
+    index("notifications_push_queue_idx").on(t.createdAt).where(sql`push_status = 'queued'`),
   ],
 );
 
@@ -1568,4 +1583,255 @@ export const supportMessages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("support_messages_ticket_idx").on(t.ticketId, t.createdAt)],
+);
+
+/* ------------------------------------------------------------------ */
+/* TutorLink 365: activity, streaks, protection, achievements, rewards  */
+/* ------------------------------------------------------------------ */
+
+/** One row per finished learning activity. The unique key means the same activity never counts twice. */
+export const activityEvents = pgTable(
+  "activity_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(), // platform day (Africa/Lagos)
+    kind: varchar("kind", { length: 12 }).$type<"challenge" | "game" | "lesson" | "approved">().notNull(),
+    refId: uuid("ref_id").notNull(),
+    label: varchar("label", { length: 160 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("activity_events_uq").on(t.userId, t.kind, t.refId), index("activity_events_day_idx").on(t.day, t.userId)],
+);
+
+/** Days that count for a streak: earned by an activity, or covered by a protection token. */
+export const activityDays = pgTable(
+  "activity_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    kind: varchar("kind", { length: 10 }).$type<"active" | "protected">().notNull().default("active"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] }), index("activity_days_day_idx").on(t.day)],
+);
+
+export const streakStates = pgTable("streak_states", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  current: integer("current").notNull().default(0), // active days in the running streak (protected days keep it alive but add nothing)
+  longest: integer("longest").notNull().default(0),
+  totalDays: integer("total_days").notNull().default(0),
+  lastDay: date("last_day", { mode: "string" }), // last covered day, active or protected
+  protectionTokens: integer("protection_tokens").notNull().default(0),
+  autoProtect: boolean("auto_protect").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const streakProtectionEntries = pgTable(
+  "streak_protection_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    delta: smallint("delta").notNull(), // +earned/given, −used/removed
+    reason: varchar("reason", { length: 20 }).$type<"milestone" | "reward" | "admin" | "used_auto" | "used_manual">().notNull(),
+    day: date("day", { mode: "string" }), // the day that was protected
+    note: varchar("note", { length: 200 }),
+    idempotencyKey: varchar("idempotency_key", { length: 120 }).notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("streak_protection_idem_uq").on(t.idempotencyKey), index("streak_protection_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const achievementBadges = pgTable("achievement_badges", {
+  key: varchar("key", { length: 40 }).primaryKey(),
+  name: varchar("name", { length: 60 }).notNull(),
+  description: varchar("description", { length: 200 }).notNull(),
+  icon: varchar("icon", { length: 20 }).notNull().default("star"), // see components/badge-art.tsx
+  tone: varchar("tone", { length: 12 }).notNull().default("brand"),
+  active: boolean("active").notNull().default(true),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const engagementMilestones = pgTable("engagement_milestones", {
+  days: integer("days").primaryKey(),
+  title: varchar("title", { length: 60 }).notNull(),
+  rewardNgn: numeric("reward_ngn", { precision: 12, scale: 2 }).notNull().default("0"), // 1 credit = ₦1 of platform value
+  protectionTokens: smallint("protection_tokens").notNull().default(0),
+  badgeKey: varchar("badge_key", { length: 40 }).references(() => achievementBadges.key),
+  active: boolean("active").notNull().default(true),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A milestone reached (once per person per milestone) or a badge given by staff. */
+export const userAchievements = pgTable(
+  "user_achievements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    milestoneDays: integer("milestone_days"), // null for a badge given by staff
+    badgeKey: varchar("badge_key", { length: 40 }).references(() => achievementBadges.key),
+    title: varchar("title", { length: 60 }).notNull(),
+    rewardNgn: numeric("reward_ngn", { precision: 12, scale: 2 }).notNull().default("0"),
+    tokens: smallint("tokens").notNull().default(0),
+    awardedBy: uuid("awarded_by"),
+    achievedAt: timestamp("achieved_at", { withTimezone: true }).notNull().defaultNow(),
+    celebratedAt: timestamp("celebrated_at", { withTimezone: true }), // the animation was shown
+  },
+  (t) => [uniqueIndex("user_achievements_milestone_uq").on(t.userId, t.milestoneDays), uniqueIndex("user_achievements_badge_uq").on(t.userId, t.badgeKey)],
+);
+
+export const rewardItems = pgTable("reward_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: varchar("key", { length: 40 }).notNull().unique(),
+  kind: varchar("kind", { length: 14 }).$type<"game" | "protection" | "resource" | "opportunity">().notNull(),
+  name: varchar("name", { length: 80 }).notNull(),
+  description: varchar("description", { length: 400 }).notNull(),
+  costNgn: numeric("cost_ngn", { precision: 12, scale: 2 }).notNull(),
+  payload: jsonb("payload").$type<{ game?: string; url?: string }>().notNull().default(sql`'{}'::jsonb`),
+  perUserLimit: smallint("per_user_limit").notNull().default(1),
+  stock: integer("stock"), // null = no limit
+  active: boolean("active").notNull().default(true),
+  updatedBy: uuid("updated_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rewardRedemptions = pgTable(
+  "reward_redemptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => rewardItems.id),
+    costNgn: numeric("cost_ngn", { precision: 12, scale: 2 }).notNull(),
+    status: varchar("status", { length: 10 }).$type<"fulfilled" | "pending" | "refunded">().notNull(),
+    idempotencyKey: varchar("idempotency_key", { length: 80 }).notNull(),
+    note: varchar("note", { length: 300 }),
+    handledBy: uuid("handled_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("reward_redemptions_idem_uq").on(t.idempotencyKey), index("reward_redemptions_user_idx").on(t.userId, t.itemId), index("reward_redemptions_status_idx").on(t.status)],
+);
+
+/** Reviewed questions the daily challenge and games draw from. */
+export const questionBank = pgTable(
+  "question_bank",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: varchar("key", { length: 40 }).notNull().unique(),
+    level: academicLevelEnum("level").notNull(),
+    topic: varchar("topic", { length: 40 }).notNull(),
+    difficulty: varchar("difficulty", { length: 10 }).$type<"easy" | "medium" | "hard">().notNull().default("medium"),
+    prompt: text("prompt").notNull(),
+    options: jsonb("options").$type<{ key: string; text: string }[]>().notNull(),
+    correctKey: varchar("correct_key", { length: 8 }).notNull(),
+    explanation: text("explanation"),
+    active: boolean("active").notNull().default(true),
+    lastUsedOn: date("last_used_on", { mode: "string" }),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("question_bank_pick_idx").on(t.level, t.active, t.lastUsedOn)],
+);
+
+/** A server-dealt round of an educational game. Answers stay here and never reach the browser before submission. */
+export const gameSessions = pgTable(
+  "game_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    game: varchar("game", { length: 30 }).notNull(),
+    level: varchar("level", { length: 20 }).notNull(),
+    items: jsonb("items").$type<{ prompt: string; options: string[] | null; answer: string }[]>().notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    score: smallint("score"),
+    maxScore: smallint("max_score").notNull(),
+    qualified: boolean("qualified").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("game_sessions_user_idx").on(t.userId, t.day, t.game)],
+);
+
+/** Learning events approved by staff (a webinar, a school programme). People confirm with a code given there. */
+export const approvedActivities = pgTable("approved_activities", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: varchar("title", { length: 140 }).notNull(),
+  codeHash: varchar("code_hash", { length: 64 }).notNull().unique(),
+  opensOn: date("opens_on", { mode: "string" }).notNull(),
+  closesOn: date("closes_on", { mode: "string" }).notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Which subscription plan may use which tutor feature. Read by the app and by database triggers. */
+export const planEntitlements = pgTable(
+  "plan_entitlements",
+  {
+    planCode: planCodeEnum("plan_code").notNull(),
+    feature: varchar("feature", { length: 40 }).notNull(), // challenge.create | marketplace.sell
+    allowed: boolean("allowed").notNull().default(false),
+    monthlyLimit: integer("monthly_limit"), // null = no limit
+    updatedBy: uuid("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.planCode, t.feature] })],
+);
+
+/** Learning preferences, reminder times and leaderboard privacy. */
+export const learningProfiles = pgTable("learning_profiles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  level: academicLevelEnum("level"),
+  interests: jsonb("interests").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // name = display name; alias = the name below; hidden = not on public boards at all
+  visibility: varchar("visibility", { length: 6 }).$type<"name" | "alias" | "hidden">().notNull().default("name"),
+  alias: varchar("alias", { length: 24 }).notNull(),
+  showAchievements: boolean("show_achievements").notNull().default(true),
+  handle: varchar("handle", { length: 24 }).notNull().unique(), // public achievement page address
+  morningReminder: boolean("morning_reminder").notNull().default(true),
+  eveningReminder: boolean("evening_reminder").notNull().default(true),
+  morningHour: smallint("morning_hour"), // null = the platform default hour
+  eveningHour: smallint("evening_hour"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: varchar("p256dh", { length: 120 }).notNull(),
+    auth: varchar("auth", { length: 60 }).notNull(),
+    device: varchar("device", { length: 120 }),
+    failures: smallint("failures").notNull().default(0),
+    lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );

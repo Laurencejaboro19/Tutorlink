@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/components/ui";
+import { Celebration } from "@/components/celebration";
+import { Streak365Card } from "@/components/streak";
 import { VerificationCards } from "@/components/verification";
 import { requireStudent } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
 import { formatDateTime, relativeDays } from "@/lib/time";
 import { countStudentBookings, nextSession } from "@/server/booking-queries";
-import { creditBalance } from "@/server/credits";
+import { creditBalance, formatCredits } from "@/server/credits";
+import { todaysChallenge } from "@/server/daily-challenge";
+import { engagementSummary, learningProfile, pendingCelebration } from "@/server/engagement";
 import { unreadCount } from "@/server/chat";
 import { listWards } from "@/server/learners";
 import { verificationState } from "@/server/access";
@@ -15,6 +19,8 @@ export const dynamic = "force-dynamic";
 
 export default async function StudentDashboardPage() {
   const user = await requireStudent();
+  const [profile, engagement, party] = await Promise.all([learningProfile(user.id), engagementSummary(user.id), pendingCelebration(user.id)]);
+  const today = engagement.doneToday ? null : (await todaysChallenge(user, profile)).main;
   const [next, counts, credits, unread, wards, verification] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), user.isGuardian ? listWards(user.id) : Promise.resolve([]), verificationState(user)]);
   const first = user.displayName ?? user.fullName.split(" ")[0];
   const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
@@ -22,6 +28,7 @@ export default async function StudentDashboardPage() {
 
   return (
     <>
+      {party && <Celebration title={party.title} days={party.days} credits={Number(party.rewardNgn)} tokens={party.tokens} icon={party.icon} tone={party.tone} />}
       <PageHeader
         title={`${greeting}, ${first}`}
         description="Your sessions, credits and quick links."
@@ -33,6 +40,7 @@ export default async function StudentDashboardPage() {
       />
       {/* A parent only needs the guardian check; it covers booking for themselves too. */}
       <VerificationCards states={verification} only={user.isGuardian ? ["guardian"] : ["student"]} className="mb-6" />
+      <Streak365Card s={engagement} credits={formatCredits(credits)} challengeHref={today ? `/challenges/${today.id}` : "/dashboard/365"} />
       {(unread > 0 || wards.length > 0) && (
         <div className="mb-4 flex flex-wrap gap-2">
           {unread > 0 && (
@@ -51,7 +59,7 @@ export default async function StudentDashboardPage() {
         <Stat label="Upcoming sessions" value={counts.upcoming} />
         <Stat label="Completed sessions" value={counts.completed} />
         <Stat label="Needs action" value={counts.needsAction} hint={counts.needsAction ? "Payments, reviews or ended sessions" : "All clear"} tone={counts.needsAction ? "brand" : undefined} />
-        <Stat label="Credit balance" value={formatNgn(credits)} hint="Usable on bookings (up to 50% of the price)" tone="teal" />
+        <Stat label="Credit balance" value={formatNgn(credits)} hint="Use them on sessions and rewards" tone="teal" />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -90,7 +98,7 @@ export default async function StudentDashboardPage() {
               { href: "/tutors", label: "Find tutors", d: "Near you or online" },
               { href: "/challenges", label: "Daily challenges", d: "Practise and earn points" },
               { href: "/leaderboard", label: "Leaderboard", d: "Rankings and rewards" },
-              { href: "/dashboard/credits", label: "Credits & rewards", d: formatNgn(credits) + " available" },
+              { href: "/dashboard/credits", label: "TutorLink Credits", d: formatNgn(credits) + " available" },
               { href: "/dashboard/referrals", label: "Refer & earn", d: "Invite friends for credits" },
             ].map((l) => (
               <li key={l.href}>

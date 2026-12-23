@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, PageHeader, Pagination, Stat, type Tone } from "@/components/ui";
 import { requireStudent } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/time";
-import { ATTEMPT_STATUS_LABEL, MIN_VALID_DURATION_SECONDS, userHistory, userScoreSeries, userStreak } from "@/server/challenges";
+import { ATTEMPT_STATUS_LABEL, MIN_VALID_DURATION_SECONDS, userHistory, userScoreSeries } from "@/server/challenges";
+import { engagementSummary } from "@/server/engagement";
 import { durationLabel } from "@/app/(public)/challenges/format";
 
 export const metadata = { title: "My challenges" };
@@ -42,7 +43,7 @@ export default async function StudentChallengesPage({ searchParams }: PageProps<
   const user = await requireStudent();
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page ?? 1) || 1);
-  const [history, series, streak] = await Promise.all([userHistory(user.id, page), userScoreSeries(user.id), userStreak(user.id)]);
+  const [history, series, streak] = await Promise.all([userHistory(user.id, page), userScoreSeries(user.id), engagementSummary(user.id).then((s) => s.streak)]);
   const submitted = history.rows.filter((r) => r.status === "submitted");
   const avgPct = series.length ? Math.round(series.reduce((a, b) => a + b, 0) / series.length) : null;
 
@@ -59,7 +60,7 @@ export default async function StudentChallengesPage({ searchParams }: PageProps<
         }
       />
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <Stat label="Current streak" value={`${streak} day${streak === 1 ? "" : "s"}`} hint="Consecutive days with a submitted attempt" tone="teal" />
+        <Stat label="Current streak" value={`${streak} day${streak === 1 ? "" : "s"}`} hint="Learning days in a row on TutorLink 365" tone="teal" />
         <Stat label="Attempts" value={history.total} hint="Submitted or expired" />
         <Stat label="Average score" value={avgPct === null ? "—" : `${avgPct}%`} hint={`Across your last ${series.length} challenge${series.length === 1 ? "" : "s"}`} />
       </div>

@@ -31,3 +31,9 @@ export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || nu
 export function supportContactText() {
   return SUPPORT_EMAIL ? `email ${SUPPORT_EMAIL}` : "use Help & support in the app";
 }
+
+/** Where the logo leads: a signed-in person's own dashboard, or the public home page. */
+export function homeHref(user: { isStudent: boolean; isTutor: boolean; adminRole?: string | null } | null | undefined) {
+  if (!user) return "/";
+  return user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : user.adminRole ? "/admin" : "/";
+}

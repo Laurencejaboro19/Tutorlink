@@ -15,6 +15,7 @@ import { postLedger } from "./ledger";
 import { createPaymentIntent } from "./payments";
 import { getActivePlan } from "./plans";
 import { recomputeTutorRank } from "./ranking";
+import { recordLesson } from "./engagement";
 import { onSessionCompleted } from "./referrals";
 
 export type Booking = typeof bookings.$inferSelect;
@@ -284,6 +285,7 @@ export async function markCompleted(input: { bookingId: string; actorId: string;
     await audit({ actorId: input.role === "system" ? null : input.actorId, actorRole: input.role, action: "booking.completed", targetType: "booking", targetId: b.id }, tx);
     await notify({ userId: b.studentId, type: "booking.completed", title: "How was your session?", body: "Leave a review to help other students and improve your tutor's ranking.", href: `/dashboard/bookings/${b.id}#review`, dedupeKey: `notify:bk:${b.id}:review` }, tx);
     await onSessionCompleted(tx, updated);
+    await recordLesson(tx, b.id);
     await recomputeTutorRank(b.tutorId, tx);
     return updated;
   });

@@ -35,6 +35,8 @@ export const PERMISSIONS = {
   "bookings.oversee": "Resolve disputes and cancel bookings",
   "bookings.notes": "Add notes to bookings",
   "content.moderate": "Moderate challenges, reviews, reports and referrals",
+  "engagement.manage": "Run TutorLink 365: milestones, badges, rewards, protection, games and reminders",
+  "challenges.manage": "Create, edit, schedule and publish official challenges",
   "courses.manage": "Manage the course and discipline catalogue",
   "finance.payments": "Reconcile payments and retry webhooks",
   "finance.refunds": "Approve, reject and execute refunds",

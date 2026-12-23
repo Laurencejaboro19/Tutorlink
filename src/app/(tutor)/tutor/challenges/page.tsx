@@ -2,16 +2,19 @@ import Link from "next/link";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, PageHeader, Stat } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
 import { formatDate } from "@/lib/time";
-import { CHALLENGE_STATUS_LABEL, listMyChallenges } from "@/server/challenges";
+import { CHALLENGE_STATUS_LABEL, challengeAllowance, listMyChallenges } from "@/server/challenges";
 import { REWARD_STATUS_LABEL, tutorEngagementSummary, tutorRewardHistory } from "@/server/leaderboards";
 import { levelLabel } from "@/server/reference";
 import { statusTone } from "./status";
+import { ChallengeUpsell } from "./upsell";
 
 export const metadata = { title: "My challenges" };
 export const dynamic = "force-dynamic";
 
 export default async function TutorChallengesPage() {
   const user = await requireTutor();
+  const allowance = await challengeAllowance(user.id);
+  if (!allowance.ok && allowance.used === 0) return <ChallengeUpsell reason={allowance.reason!} />;
   const [rows, engagement, rewards] = await Promise.all([listMyChallenges(user.id), tutorEngagementSummary(user.id), tutorRewardHistory(user.id)]);
   const e = engagement.score;
   const planLabel = engagement.planCode === "free" ? "Free" : engagement.planCode === "premium" ? "Premium" : "Premium+";
@@ -22,7 +25,7 @@ export default async function TutorChallengesPage() {
       <PageHeader
         eyebrow="Tutor"
         title="My challenges"
-        description="Create daily quizzes for students. Engagement on your challenges — not raw attempts — earns plan rewards each leaderboard cycle."
+        description={`Daily quizzes for students, reviewed by TutorLink-NG before they are published.${allowance.limit !== null ? ` This month: ${allowance.used} of ${allowance.limit} used.` : ""}`}
         action={
           <ButtonLink href="/tutor/challenges/new" variant="secondary">
             New challenge
