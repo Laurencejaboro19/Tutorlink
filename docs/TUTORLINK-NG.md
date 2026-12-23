@@ -62,7 +62,7 @@ Admin bootstrap: `ADMIN_BOOTSTRAP_EMAIL` becomes Super Admin on first sign-in.
 - Central verification: `src/server/access.ts`, row policies in `src/db/row-security.ts`, `/admin/verification/people`, `/admin/verification/rules`.
 - TutorLink 365: `src/server/engagement.ts`, `src/server/credits.ts`, `/dashboard/365`, `/admin/365`.
 - Moments: `src/lib/moments.ts`, `src/server/moments.ts`, `/admin/moments`.
-- Newsletters: `src/server/newsletters.ts`, `src/lib/newsletter-blocks.ts`, `/admin/newsletters`.
+- Newsletters: `src/server/newsletter.ts`, `src/lib/newsletter-blocks.ts`, `/admin/newsletters`.
 - Marketplace: `src/server/products.ts` (life of a product), `src/server/product-orders.ts` (sales, refunds, reports), `src/server/product-files.ts` (uploads, versions, library links, watermark), `/materials`, `/library`, `/tutor/marketplace`, `/admin/marketplace`.
 - TutorLink Originals: `src/server/originals.ts`, `/originals`, `/publishing`.
 

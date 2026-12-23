@@ -17,7 +17,7 @@ export default async function PricingPage() {
     premium_plus: ["Everything in Premium", "Enhanced promotional placement (labelled)", "Priority verification review", "Sell notes, past questions and lessons in the marketplace", "Lowest commission on every session"],
   };
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+    <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
       <PageHeader
         eyebrow="For tutors"
         title="Simple plans. Commission goes down as you grow."
@@ -50,7 +50,7 @@ export default async function PricingPage() {
       </div>
       <div className="tl-card mt-10 p-6">
         <h2 className="text-lg font-semibold">Worked example: a ₦10,000 session</h2>
-        <table className="tl-table mt-4">
+        <div className="mt-4 overflow-x-auto"><table className="tl-table">
           <thead>
             <tr>
               <th>Plan</th>
@@ -70,7 +70,7 @@ export default async function PricingPage() {
               );
             })}
           </tbody>
-        </table>
+        </table></div>
         <p className="mt-4 text-sm text-ink-500">
           Payment-processing fees are absorbed on the platform side of the commission. Refunds return the student&apos;s payment and reverse the matching commission and earning entries; disputed sessions are held until resolved. Historical sessions keep the commission rate that applied when they were booked, even if you change plan later. Subscriptions renew only after a verified payment and can be cancelled at any time; cancelling keeps paid benefits until the period ends and never deletes your packages or history.
         </p>
