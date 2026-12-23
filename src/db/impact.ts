@@ -22,6 +22,7 @@ async function main() {
   await q("bookings", "select status::text, count(*)::int as n, count(*) filter (where starts_at > now())::int as upcoming from bookings group by 1 order by 1");
   await q("packages", "select status::text, count(*)::int as n from packages group by 1 order by 1");
   await q("plans", "select plan_code::text, count(distinct tutor_id)::int as tutors from subscriptions where status = 'active' and starts_at <= now() and ends_at > now() group by 1");
+  await q("admin invitations", "select count(*) filter (where accepted_at is null and revoked_at is null and expires_at > now())::int as waiting, count(*) filter (where accepted_at is not null)::int as accepted from admin_invites");
   await q("other", "select (select count(*)::int from challenges) as challenges, (select count(*)::int from attempts) as attempts, (select count(*)::int from conversations) as conversations, (select count(*)::int from payments) as payments, (select count(*)::int from learners where kind = 'ward') as wards, (select count(*)::int from credit_entries) as credit_entries, (select count(*)::int from platform_settings) as overridden_settings");
   await pool.end();
 }

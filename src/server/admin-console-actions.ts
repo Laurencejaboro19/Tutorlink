@@ -9,6 +9,7 @@ import { requirePermission, type AdminActor } from "./admin";
 import {
   addAdminNote,
   assignAdminByEmail,
+  cancelAdminInvite,
   createPremiumCodes,
   extendSubscription,
   grantPremium,
@@ -72,7 +73,15 @@ export async function flagUserAction(_p: R, fd: FormData): Promise<R> {
 export async function assignAdminAction(_p: R, fd: FormData): Promise<R> {
   return handle("admins.manage", z.object({ email: z.string().trim().email("Enter an email"), role: z.enum(ADMIN_ROLES), confirm: confirmed }), fd, async (a, d) => {
     const u = await assignAdminByEmail(a, d.email, d.role);
+    if (!u) return "No confirmed account uses that email yet. The access is waiting for them: it starts when they sign up with that email and confirm it.";
     return `${u.fullName} is now ${d.role === "super" ? "a Super Admin" : `an admin (${d.role})`}.`;
+  });
+}
+
+export async function cancelInviteAction(_p: R, fd: FormData): Promise<R> {
+  return handle("admins.manage", z.object({ id: uuidSchema }), fd, async (a, d) => {
+    await cancelAdminInvite(a, d.id);
+    return "Invitation cancelled.";
   });
 }
 

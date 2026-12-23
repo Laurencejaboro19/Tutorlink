@@ -1175,6 +1175,28 @@ export const adminPermissionOverrides = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.permission] })],
 );
 
+/**
+ * Admin access promised to an email that may not have an account yet. It takes effect once,
+ * when somebody signs up with that email and confirms it. `source` "setup" means the owner put
+ * it in the deployment settings; otherwise a Super Admin made it in the console.
+ */
+export const adminInvites = pgTable(
+  "admin_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: varchar("email", { length: 254 }).notNull(), // lower case
+    role: adminRoleEnum("role").notNull(),
+    source: varchar("source", { length: 10 }).notNull().default("console"),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("admin_invites_open_idx").on(t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`), index("admin_invites_email_idx").on(t.email)],
+);
+
 /** Internal admin notes on a user. Append-only; never shown to the user. */
 export const adminNotes = pgTable(
   "admin_notes",

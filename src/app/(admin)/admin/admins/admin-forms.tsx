@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { Field, Input, Select, Textarea, cn } from "@/components/ui";
 import { ADMIN_ROLE_LABELS, ADMIN_ROLES, type Permission } from "@/lib/permissions";
-import { assignAdminAction, resetAdminMfaAction, revokeAdminSessionsAction, setPermissionAction } from "@/server/admin-console-actions";
+import { assignAdminAction, cancelInviteAction, resetAdminMfaAction, revokeAdminSessionsAction, setPermissionAction } from "@/server/admin-console-actions";
 import { AdminForm, FieldError } from "../_components/forms";
 
 export function AssignAdminForm() {
@@ -25,6 +25,8 @@ export function AssignAdminForm() {
     </AdminForm>
   );
 }
+
+export const CancelInvite = ({ id }: { id: string }) => <AdminForm action={cancelInviteAction} hidden={{ id }} submitLabel="Cancel" variant="secondary" />;
 
 /** Three-way switch: role default / allow / block. Saves on click. */
 export function PermissionToggle({ userId, permission, state }: { userId: string; permission: Permission; state: "grant" | "revoke" | "default" }) {

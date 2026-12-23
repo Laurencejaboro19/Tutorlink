@@ -6,6 +6,7 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "./index";
+import { importSetupInvites } from "./invites";
 import { AUTOMATIONS } from "../data/newsletters";
 import { seedMoments } from "../server/moments-seed";
 import { bankRows } from "../data/question-bank";
@@ -89,6 +90,8 @@ if (process.argv[1]?.endsWith("seed.ts")) {
   seedReferenceData()
     .then(async () => {
       console.log("reference data seeded");
+      const inv = await importSetupInvites().catch(() => null);
+      if (inv) console.log(`admin invitations: ${inv.added} added, ${inv.accepted} accepted`);
       await pool.end();
     })
     .catch((e) => {

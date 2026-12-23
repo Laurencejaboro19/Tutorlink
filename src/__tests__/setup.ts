@@ -49,6 +49,7 @@ const NON_REFERENCE_TABLES = [
   "learners",
   "admin_notes",
   "admin_permission_overrides",
+  "admin_invites",
   "premium_code_redemptions",
   "premium_codes",
   "audit_logs",

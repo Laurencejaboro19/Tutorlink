@@ -2,7 +2,9 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { INVITE_DAYS } from "@/db/invites";
 import {
+  adminInvites,
   adminNotes,
   adminPermissionOverrides,
   auditLogs,
@@ -59,16 +61,43 @@ export async function listAdmins() {
   return rows.map((r) => ({ ...r, overrides: overrides.filter((o) => o.userId === r.id) }));
 }
 
+/** Invitations nobody has taken up yet. */
+export const listAdminInvites = () => db.select().from(adminInvites).where(and(isNull(adminInvites.acceptedAt), isNull(adminInvites.revokedAt), gt(adminInvites.expiresAt, new Date()))).orderBy(desc(adminInvites.createdAt));
+
+/** For somebody with no confirmed account yet. Access starts when they sign up and confirm that email. */
+export async function inviteAdmin(actor: AdminActor, email: string, role: AdminRole) {
+  const actorRole = requirePermission(actor, "admins.manage");
+  const e = email.trim().toLowerCase();
+  await db.transaction(async (tx) => {
+    // A newer invitation replaces an older one for the same email.
+    await tx.update(adminInvites).set({ revokedAt: new Date() }).where(and(eq(adminInvites.email, e), isNull(adminInvites.acceptedAt), isNull(adminInvites.revokedAt)));
+    const [inv] = await tx.insert(adminInvites).values({ email: e, role, invitedBy: actor.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) }).returning({ id: adminInvites.id });
+    await audit({ actorId: actor.id, actorRole, action: "admin.invite_created", targetType: "admin_invite", targetId: inv.id, after: { role, email: e } }, tx);
+  });
+}
+
+export async function cancelAdminInvite(actor: AdminActor, id: string) {
+  const actorRole = requirePermission(actor, "admins.manage");
+  await db.transaction(async (tx) => {
+    const [row] = await tx.update(adminInvites).set({ revokedAt: new Date() }).where(and(eq(adminInvites.id, id), isNull(adminInvites.acceptedAt), isNull(adminInvites.revokedAt))).returning();
+    if (!row) throw new DomainError("That invitation is no longer open.");
+    await audit({ actorId: actor.id, actorRole, action: "admin.invite_cancelled", targetType: "admin_invite", targetId: id, before: { role: row.role } }, tx);
+  });
+}
+
 export async function permissionOverridesFor(userId: string) {
   return db.select().from(adminPermissionOverrides).where(eq(adminPermissionOverrides.userId, userId));
 }
 
-/** Make an existing account an admin, by email. People must register first (no accounts are created on their behalf). */
+/** Make an account an admin, by email. With no confirmed account yet, the access waits as an invitation (returns null). */
 export async function assignAdminByEmail(actor: AdminActor, email: string, role: AdminRole) {
   requirePermission(actor, "admins.manage");
   const u = await db.query.users.findFirst({ where: sql`lower(${users.email}) = ${email.trim().toLowerCase()}` });
-  if (!u || u.deletedAt) throw new DomainError("No account uses that email. Ask the person to register first, then assign the role.");
-  if (!u.emailVerifiedAt) throw new DomainError("That account has not verified its email yet. Admin roles can only go to verified accounts.");
+  if (!u || u.deletedAt || !u.emailVerifiedAt) {
+    if (role === "super") throw new DomainError("A Super Admin needs a confirmed account first. Ask the person to register, then assign the role.");
+    await inviteAdmin(actor, email, role);
+    return null;
+  }
   await setAdminRole(actor, u.id, role);
   return u;
 }

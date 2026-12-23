@@ -172,6 +172,69 @@ describe("admin console services", () => {
   });
 });
 
+describe("admin invitations", () => {
+  beforeEach(async () => {
+    await truncateAll();
+  });
+  const roleOf = async (id: string) => (await db.select({ r: schema.users.adminRole }).from(schema.users).where(eq(schema.users.id, id)))[0].r;
+  const unconfirm = (id: string, at: Date | null) => db.update(schema.users).set({ emailVerifiedAt: at }).where(eq(schema.users.id, id));
+
+  it("access waits for a confirmed email, starts once, and is written to the audit log", async () => {
+    const { acceptInvite, importSetupInvites } = await import("@/db/invites");
+    expect(await importSetupInvites("Second@Example.com:admin, boss@example.com:super, nonsense")).toEqual({ added: 1, accepted: 0 });
+    expect(await importSetupInvites("second@example.com:admin")).toEqual({ added: 0, accepted: 0 });
+    const u = await createUser({ roles: ["tutor"] });
+    await db.update(schema.users).set({ email: "second@example.com", emailVerifiedAt: null }).where(eq(schema.users.id, u.id));
+    expect(await db.transaction((tx) => acceptInvite(tx, u.id))).toBeNull();
+    expect(await roleOf(u.id)).toBeNull();
+    await unconfirm(u.id, new Date());
+    expect(await db.transaction((tx) => acceptInvite(tx, u.id))).toBe("admin");
+    expect(await roleOf(u.id)).toBe("admin");
+    expect(await db.$count(schema.auditLogs, eq(schema.auditLogs.action, "admin.invite_accepted"))).toBe(1);
+    // taking the role away sticks: neither signing in nor a new release gives it back
+    await db.update(schema.users).set({ adminRole: null }).where(eq(schema.users.id, u.id));
+    expect(await db.transaction((tx) => acceptInvite(tx, u.id))).toBeNull();
+    expect(await importSetupInvites("second@example.com:admin")).toEqual({ added: 0, accepted: 0 });
+  });
+
+  it("a release gives the role straight away to somebody already confirmed", async () => {
+    const { importSetupInvites } = await import("@/db/invites");
+    const u = await createUser({ roles: ["student"] });
+    expect(await importSetupInvites(`${u.email}:verification`)).toEqual({ added: 1, accepted: 1 });
+    expect(await roleOf(u.id)).toBe("verification");
+  });
+
+  it("the console invites, replaces and cancels; only a Super Admin can, and never as Super Admin", async () => {
+    const s = await svc();
+    const { acceptInvite } = await import("@/db/invites");
+    const sup = await createUser({ adminRole: "super" });
+    const mod = await createUser({ adminRole: "moderator" });
+    const u = await createUser({ roles: ["student"] });
+    await unconfirm(u.id, null);
+    const boss = { id: sup.id, adminRole: "super" as const };
+    await expect(s.assignAdminByEmail({ id: mod.id, adminRole: "moderator" }, u.email, "admin")).rejects.toThrow(/permission/i);
+    await expect(s.assignAdminByEmail(boss, u.email, "super")).rejects.toThrow(/confirmed account/);
+    expect(await s.assignAdminByEmail(boss, u.email, "support")).toBeNull();
+    expect(await s.assignAdminByEmail(boss, u.email, "verification")).toBeNull();
+    const open = await s.listAdminInvites();
+    expect(open.map((i) => i.role)).toEqual(["verification"]);
+    await s.cancelAdminInvite(boss, open[0].id);
+    await unconfirm(u.id, new Date());
+    expect(await db.transaction((tx) => acceptInvite(tx, u.id))).toBeNull();
+  });
+
+  it("an invited admin can review other people's verification but not their own", async () => {
+    const v = await import("@/server/verification-admin");
+    const { importSetupInvites } = await import("@/db/invites");
+    const a = await createUser({ roles: ["tutor"] });
+    await importSetupInvites(`${a.email}:admin`);
+    const actor = { id: a.id, adminRole: "admin" as const };
+    await expect(v.approveRole(actor, a.id, "tutor", "")).rejects.toThrow(/your own verification/);
+    const other = await createUser({ roles: ["tutor"], adminRole: "super" });
+    await expect(v.approveRole(actor, other.id, "tutor", "")).rejects.not.toThrow(/your own|permission/i);
+  });
+});
+
 describe("two-step sign-in service", () => {
   beforeEach(async () => {
     await truncateAll();

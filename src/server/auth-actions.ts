@@ -6,11 +6,14 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { referralCodes, referrals, tutorProfiles, users } from "@/db/schema";
+import { acceptInvite } from "@/db/invites";
 import { audit } from "@/lib/audit";
 import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroyOtherSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, verifyPassword } from "@/lib/auth";
 import { appUrl, sendEmail } from "@/lib/email";
 import { APP_NAME, supportContactText } from "@/lib/brand";
 import { escapeHtml } from "@/lib/email-templates";
+import { notify } from "@/lib/notify";
+import { ADMIN_ROLE_LABELS } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
 import { syncVerification } from "@/server/access";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
@@ -35,6 +38,12 @@ function isBootstrapAdminEmail(email: string | null | undefined): boolean {
   return !!target && !!email && email.trim().toLowerCase() === target;
 }
 
+/** Admin access somebody was promised by email starts here, and only for a confirmed email. */
+async function takeUpInvite(userId: string) {
+  const role = await db.transaction((tx) => acceptInvite(tx, userId));
+  if (role) await notify({ userId, type: "account.admin", title: "Admin access granted", body: `You now have ${ADMIN_ROLE_LABELS[role]} access. Set up two-step sign-in when you open the admin area.`, href: "/admin", dedupeKey: `admin:invite:${userId}` });
+}
+
 export async function registerAction(_prev: R, formData: FormData): Promise<R> {
   const parsed = parseForm(registerSchema, formData);
   if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
@@ -49,7 +58,6 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
     if (existing) return fail("An account with this email already exists. Try signing in.", { email: ["Already registered"] });
 
     const passwordHash = await hashPassword(password);
-    const bootstrapAdmin = isBootstrapAdminEmail(email);
 
     const referrer = ref ? await db.query.referralCodes.findFirst({ where: eq(referralCodes.code, ref.toUpperCase()) }) : null;
 
@@ -60,7 +68,6 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
           fullName,
           email,
           passwordHash,
-          adminRole: bootstrapAdmin ? "super" : null,
           referredByUserId: referrer?.userId ?? null,
         })
         .returning();
@@ -125,7 +132,7 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
   if (user.emailVerifiedAt && !user.adminRole && isBootstrapAdminEmail(user.email)) {
     await db.update(users).set({ adminRole: "super", updatedAt: new Date() }).where(eq(users.id, user.id));
     await audit({ actorId: user.id, action: "admin.bootstrap_promoted", targetType: "user", targetId: user.id, ip });
-  }
+  } else if (user.emailVerifiedAt && !user.adminRole) await takeUpInvite(user.id);
   await audit({ actorId: user.id, action: "auth.login", targetType: "user", targetId: user.id, ip });
   const safeNext = safeRedirectPath(next);
   return succeed({ redirectTo: user.onboardingStep !== "complete" ? "/onboarding" : (safeNext ?? "/dashboard") });
@@ -171,6 +178,7 @@ export async function verifyEmailToken(token: string): Promise<{ ok: boolean; me
     await syncVerification(tx, userId, { actorId: userId });
     await audit({ actorId: userId, action: "auth.email_verified", targetType: "user", targetId: userId }, tx);
   });
+  await takeUpInvite(userId);
   await onReferredUserVerified(userId);
   return { ok: true, message: "Email verified." };
 }
