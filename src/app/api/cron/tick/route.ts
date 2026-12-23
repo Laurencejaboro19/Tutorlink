@@ -26,7 +26,9 @@ export async function GET(req: Request) {
   return runCronJob(req, "tick", `tick:${platformDay(now)}:${slot}`, async () => {
     const outcome: Record<string, unknown> = {};
     const steps: [string, () => Promise<unknown>][] = [
-      ...(slot < 4 ? ([["dailyChallenges", () => buildDailyChallenges(now)], ["protected", () => autoProtectStreaks(now)]] as [string, () => Promise<unknown>][]) : []),
+      // Every time, because it does nothing once today's and tomorrow's are there.
+      ["dailyChallenges", () => buildDailyChallenges(now)],
+      ...(slot < 4 ? ([["protected", () => autoProtectStreaks(now)]] as [string, () => Promise<unknown>][]) : []),
       ["payments", () => reconcileOpenPayments()],
       ["expiredHolds", expireHolds],
       ["expiredOrders", () => expireProductOrders(now)],
