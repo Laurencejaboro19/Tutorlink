@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { payments } from "@/db/schema";
+import { payments, productOrders } from "@/db/schema";
 import { AppHeader, SiteFooter } from "@/components/shell";
 import { Alert, buttonClass } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -31,7 +31,8 @@ export default async function PaymentCallbackPage({ searchParams }: PageProps<"/
       console.error(e);
     }
   }
-  const back = payment?.purpose === "subscription" ? "/tutor/subscription" : payment?.bookingId ? `/dashboard/bookings/${payment.bookingId}` : "/dashboard/bookings";
+  const order = payment?.productOrderId ? await db.query.productOrders.findFirst({ where: eq(productOrders.id, payment.productOrderId), columns: { id: true, productId: true, status: true } }) : null;
+  const back = order ? (order.status === "paid" ? `/library/${order.id}` : `/materials/${order.productId}`) : payment?.purpose === "subscription" ? "/tutor/subscription" : payment?.bookingId ? `/dashboard/bookings/${payment.bookingId}` : "/dashboard/bookings";
 
   return (
     <>
@@ -51,7 +52,7 @@ export default async function PaymentCallbackPage({ searchParams }: PageProps<"/
                 <dt className="text-ink-500">Status</dt>
                 <dd className="font-semibold capitalize">{payment.status.replaceAll("_", " ")}</dd>
               </dl>
-              {payment.status === "successful" && <Alert tone="success" className="mt-4" title="Payment verified">{payment.purpose === "booking" ? "Your session is confirmed." : "Your plan is now active."}</Alert>}
+              {payment.status === "successful" && <Alert tone="success" className="mt-4" title="Payment verified">{order ? (order.status === "paid" ? "It is in your library." : "This sale had already closed, so we opened a refund for you.") : payment.purpose === "booking" ? "Your session is confirmed." : "Your plan is now active."}</Alert>}
               {payment.status === "initiated" && (
                 <Alert tone="warning" className="mt-4" title={sp.unconfigured ? "Payments are not configured on this deployment" : "Not confirmed yet"}>
                   {sp.unconfigured
@@ -63,8 +64,8 @@ export default async function PaymentCallbackPage({ searchParams }: PageProps<"/
             </>
           )}
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link href={back} className={buttonClass("primary")}>Continue</Link>
-            {payment?.status === "initiated" && !sp.unconfigured && <Link href={`/pay/${payment.id}`} className={buttonClass("outline")}>Try paying again</Link>}
+            <Link href={back} className={buttonClass("primary")}>{order?.status === "paid" ? "Open in My Library" : "Continue"}</Link>
+            {payment?.status === "initiated" && !sp.unconfigured && <a href={`/pay/${payment.id}`} className={buttonClass("outline")}>Try paying again</a>}
           </div>
         </div>
       </main>

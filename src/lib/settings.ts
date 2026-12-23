@@ -41,6 +41,17 @@ export const settingDefaults = {
   "newsletter.per_run": 40, // newsletters sent every 15 minutes
   "credits.max_redeem_pct_of_booking": 50, // credits can cover at most this % of a booking
 
+  // Marketplace and TutorLink Originals (commission comes from the seller's plan, see subscription_plans)
+  "marketplace.min_price_ngn": 200,
+  "marketplace.max_price_ngn": 100000,
+  "marketplace.fee_bearer": "platform", // who pays the card processing fee: platform or seller
+  "marketplace.hold_days": 7, // days before a seller can withdraw what a sale earned
+  "marketplace.refund_days": 14, // days in which a buyer can report a problem
+  "marketplace.lapse_grace_days": 7, // days listings stay on sale after Premium+ ends
+  "marketplace.credit_pct": 0, // share of a tutor's product that credits can pay
+  "originals.credit_pct": 50, // share of a TutorLink Original that credits can pay
+  "originals.imprint": "TutorLink Publishing",
+
   // Challenges
   "challenge.default_time_limit_seconds": 600,
   "challenge.default_max_attempts": 1,
@@ -104,7 +115,7 @@ export const settingDefaults = {
   "emergency.registrations_closed": false,
   "emergency.maintenance_mode": false, // non-admins see a maintenance notice and cannot make changes
   "emergency.maintenance_message": "",
-  "emergency.disabled_features": "", // comma-separated: bookings, challenges, messaging, referrals, uploads
+  "emergency.disabled_features": "", // comma-separated: bookings, challenges, marketplace, messaging, referrals, uploads
 } as const;
 
 export type SettingKey = keyof typeof settingDefaults;

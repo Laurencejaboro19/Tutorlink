@@ -90,7 +90,7 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps<"/ad
           <FilterSelect name="status" value={f.status} options={enumOptions(paymentStatusEnum.enumValues)} />
         </FilterField>
         <FilterField label="Purpose" name="purpose">
-          <FilterSelect name="purpose" value={f.purpose} options={[{ value: "booking", label: "Booking" }, { value: "subscription", label: "Subscription" }]} />
+          <FilterSelect name="purpose" value={f.purpose} options={[{ value: "booking", label: "Booking" }, { value: "subscription", label: "Subscription" }, { value: "product", label: "Study material" }]} />
         </FilterField>
         <FilterField label="From" name="from">
           <FilterInput name="from" value={f.from} type="date" />

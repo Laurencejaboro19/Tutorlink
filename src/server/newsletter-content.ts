@@ -8,7 +8,9 @@ import { eventWindow, pickMoments } from "@/lib/moments";
 import { SAMPLE, type DynamicData, type DynamicKey, type MergeValues } from "@/lib/newsletter-blocks";
 import { formatDate, platformDay } from "@/lib/time";
 import { themeEvents } from "@/db/schema";
+import { formatNgn } from "@/lib/money";
 import { board } from "./boards";
+import { searchProducts } from "./products";
 import { streakToday } from "./engagement";
 
 /** Live content for newsletters. Only what is already public, or the reader's own. */
@@ -30,6 +32,10 @@ async function load(key: DynamicKey): Promise<DynamicData[DynamicKey]> {
   if (key === "new_tutors") {
     const rows = await db.select({ id: users.id, name: users.displayName, full: users.fullName, headline: tutorProfiles.headline }).from(tutorProfiles).innerJoin(users, eq(users.id, tutorProfiles.userId)).where(and(eq(tutorProfiles.isListed, true), eq(users.status, "active"), gte(users.createdAt, daysAgo(45)))).orderBy(desc(users.createdAt)).limit(4);
     return { heading: "New tutors", items: rows.map((r) => ({ title: r.name ?? r.full.split(" ")[0], note: r.headline ?? undefined, href: `/tutors/${r.id}` })) };
+  }
+  if (key === "new_materials") {
+    const { rows } = await searchProducts({ sort: "new" }, 4);
+    return { heading: "New study materials", items: rows.map((r) => ({ title: r.title, note: `${r.origin === "original" ? "TutorLink Original" : `By ${r.seller}`}, ${Number(r.priceNgn) ? formatNgn(r.priceNgn) : "free"}`, href: `/materials/${r.id}` })) };
   }
   if (key === "opportunities") {
     const [items, acts] = await Promise.all([db.select().from(rewardItems).where(and(eq(rewardItems.kind, "opportunity"), eq(rewardItems.active, true))).orderBy(desc(rewardItems.createdAt)).limit(5), db.select().from(approvedActivities).where(and(eq(approvedActivities.active, true), gte(approvedActivities.closesOn, today))).orderBy(approvedActivities.opensOn).limit(5)]);

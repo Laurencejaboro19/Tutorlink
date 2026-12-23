@@ -21,7 +21,7 @@ const PAGE_SIZE = 25;
 function kindLabel(kind: LedgerKind): { label: string; tone: Tone } {
   switch (kind) {
     case "tutor_earning":
-      return { label: "Session earning", tone: "success" };
+      return { label: "Earning", tone: "success" };
     case "refund":
       return { label: "Refund reversal", tone: "danger" };
     case "payout":
@@ -32,6 +32,8 @@ function kindLabel(kind: LedgerKind): { label: string; tone: Tone } {
       return { label: "Payment received", tone: "neutral" };
     case "processing_fee":
       return { label: "Processing fee", tone: "neutral" };
+    case "originals_sale":
+      return { label: "Originals sale", tone: "neutral" };
     case "platform_commission":
       return { label: "Platform commission", tone: "neutral" };
   }
@@ -101,13 +103,13 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
 
   return (
     <>
-      <PageHeader eyebrow="Tutor" title="Earnings & payouts" description="Every naira here comes from the ledger: earnings accrue when a booking is confirmed, reversals land when a session is refunded, and payouts are deducted only when finance approves them." />
+      <PageHeader eyebrow="Tutor" title="Earnings & payouts" description="Every naira here comes from the ledger: earnings come in when a session is confirmed or a material is sold, refunds are taken off, and payouts are deducted only when finance approves them." />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Lifetime earnings" value={formatNgn(balances.lifetimeEarnings)} hint="Tutor allocation on confirmed sessions" />
+        <Stat label="Lifetime earnings" value={formatNgn(balances.lifetimeEarnings)} hint="Your share of sessions and materials sold" />
         <Stat label="Refunded" value={formatNgn(balances.refunded)} hint="Earnings reversed by refunds" />
         <Stat label="Paid out" value={formatNgn(balances.paidOut)} hint="Approved or completed payouts" />
-        <Stat label="Available" value={formatNgn(balances.available)} tone="teal" hint={toKobo(balances.pendingRequested) > 0n ? `${formatNgn(balances.pendingRequested)} awaiting approval` : "Ready to request"} />
+        <Stat label="Available" value={formatNgn(balances.available)} tone="teal" hint={toKobo(balances.held) > 0n ? `${formatNgn(balances.held)} from recent marketplace sales is held for a few days` : toKobo(balances.pendingRequested) > 0n ? `${formatNgn(balances.pendingRequested)} awaiting approval` : "Ready to request"} />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
@@ -116,7 +118,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
           <CardHeader title="Ledger" description={`${total} entr${total === 1 ? "y" : "ies"} on your account`} />
           <div className="px-5 pb-5">
             {entries.length === 0 ? (
-              <p className="text-sm text-ink-500">Nothing yet. Your first confirmed booking will appear here as a session earning.</p>
+              <p className="text-sm text-ink-500">Nothing yet. Your first confirmed booking or material sold will appear here.</p>
             ) : (
               <div className="-mx-5 overflow-x-auto px-5">
                 <table className="tl-table min-w-[560px]">
@@ -172,7 +174,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
                   <thead>
                     <tr>
                       <th>Month</th>
-                      <th>Sessions</th>
+                      <th>Sales</th>
                       <th>Net</th>
                     </tr>
                   </thead>

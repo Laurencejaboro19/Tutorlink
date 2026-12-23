@@ -3,6 +3,8 @@ Allow: /
 Disallow: /admin
 Disallow: /dashboard
 Disallow: /tutor/
+Disallow: /library
+Disallow: /publishing
 Disallow: /account
 Disallow: /onboarding
 Disallow: /api/

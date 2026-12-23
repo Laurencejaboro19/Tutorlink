@@ -75,7 +75,7 @@ export default async function StudentPaymentsPage({ searchParams }: PageProps<"/
                           </Link>
                         </td>
                         <td className="text-sm">
-                          {p.purpose === "booking" ? "Tutoring session" : "Tutor plan"}
+                          {p.purpose === "booking" ? "Tutoring session" : p.purpose === "product" ? "Study material" : "Tutor plan"}
                           {p.bookingId && (
                             <Link href={`/dashboard/bookings/${p.bookingId}`} className="block text-xs text-brand-600 underline-offset-2 hover:underline">
                               View booking
@@ -91,9 +91,9 @@ export default async function StudentPaymentsPage({ searchParams }: PageProps<"/
                         <td className="text-right">
                           {resumable ? (
                             configured ? (
-                              <Link href={`/pay/${p.id}`} className={buttonClass("outline", "sm")}>
+                              <a href={`/pay/${p.id}`} className={buttonClass("outline", "sm")}>
                                 Resume payment
-                              </Link>
+                              </a>
                             ) : (
                               <span className="text-xs text-ink-500">Checkout unavailable on this deployment</span>
                             )

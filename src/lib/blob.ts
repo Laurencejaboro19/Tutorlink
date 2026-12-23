@@ -1,7 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { DomainError } from "@/lib/result";
 
 /**
@@ -91,6 +93,42 @@ export async function getDocument(storageKey: string, downloadUrl: string | null
   } catch {
     throw new DomainError("This document could not be read from storage.", "storage_read");
   }
+}
+
+/** Open a stored object as a stream, whole or one byte range ("bytes=0-65535"). Never loads a big file into memory. */
+export async function openStored(storageKey: string, downloadUrl: string | null, range?: string | null): Promise<{ stream: ReadableStream<Uint8Array>; size: number; partial: boolean; contentRange: string | null }> {
+  const gone = () => new DomainError("This file could not be read from storage.", "storage_read");
+  const valid = range && /^bytes=\d*-\d*$/.test(range) && range !== "bytes=-" ? range : null;
+  if (blobConfigured()) {
+    const { get } = await import("@vercel/blob");
+    const res = await get(downloadUrl ?? storageKey, { access: "private", token: process.env.BLOB_READ_WRITE_TOKEN, ...(valid ? { headers: { Range: valid } } : {}) }).catch(() => null);
+    if (!res?.stream) throw gone();
+    const contentRange = res.headers.get("content-range");
+    return { stream: res.stream as ReadableStream<Uint8Array>, size: Number(res.headers.get("content-length") ?? 0), partial: !!contentRange, contentRange };
+  }
+  const abs = localPathFor(storageKey);
+  const total = await stat(abs).then((s) => s.size).catch(() => { throw gone(); });
+  let start = 0;
+  let end = total - 1;
+  if (valid) {
+    const [a, b] = valid.slice(6).split("-");
+    if (a === "") start = Math.max(0, total - Number(b));
+    else {
+      start = Number(a);
+      if (b !== "") end = Math.min(end, Number(b));
+    }
+    if (start > end) throw gone();
+  }
+  return { stream: Readable.toWeb(createReadStream(abs, { start, end })) as ReadableStream<Uint8Array>, size: end - start + 1, partial: !!valid, contentRange: valid ? `bytes ${start}-${end}/${total}` : null };
+}
+
+/** Real size of a stored object, read from storage and not from the browser. */
+export async function storedSize(storageKey: string, downloadUrl: string | null): Promise<number> {
+  if (blobConfigured()) {
+    const { head } = await import("@vercel/blob");
+    return (await head(downloadUrl ?? storageKey, { token: process.env.BLOB_READ_WRITE_TOKEN })).size;
+  }
+  return (await stat(localPathFor(storageKey))).size;
 }
 
 /** Remove the stored object. Safe to call when it is already gone. */

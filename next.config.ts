@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
  * Content Security Policy. Scripts and styles are limited to our own origin; 'unsafe-inline'
  * is required for Next's inline RSC payload and the theme boot script (no nonce middleware is
  * used — auth is enforced in layouts/actions). No third-party script hosts are allowed at all.
+ * Learning materials are uploaded from the browser straight to our private Vercel Blob store.
  * Payments leave the site by top-level redirect to Flutterwave, so it is allowed as a form and
  * navigation target only.
  */
@@ -16,7 +17,7 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self' data:",
-  `connect-src 'self' https://*.flutterwave.com${isDev ? " ws: wss:" : ""}`,
+  `connect-src 'self' https://*.flutterwave.com https://vercel.com/api/blob https://vercel.com/api/blob/${isDev ? " ws: wss:" : ""}`,
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "object-src 'none'",
@@ -67,7 +68,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Private areas and API responses must never be cached by shared proxies.
-        source: "/(api|admin|account|dashboard|tutor|guardian|messages|support|verify|receipts|notifications)(.*)",
+        source: "/(api|admin|account|dashboard|tutor|guardian|library|messages|publishing|support|verify|receipts|notifications)(.*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
     ];

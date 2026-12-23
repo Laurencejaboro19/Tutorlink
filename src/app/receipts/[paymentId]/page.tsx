@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { bookings, packages, payments, refunds, subscriptionPlans, subscriptions, users } from "@/db/schema";
+import { bookings, packages, payments, productOrders, refunds, subscriptionPlans, subscriptions, users } from "@/db/schema";
 import { Badge, HomeLogo, buttonClass } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { addNgn, formatNgn, subNgn } from "@/lib/money";
@@ -49,6 +49,13 @@ export default async function ReceiptPage({ params }: PageProps<"/receipts/[paym
     if (row) {
       items.push({ label: `${row.planName} tutor plan`, detail: `30 days · ${row.sub.status === "active" || row.sub.status === "expired" || row.sub.status === "cancelled" ? `${formatDateTime(row.sub.startsAt)} – ${formatDateTime(row.sub.endsAt)}` : "period starts on verified payment"}`, amount: payment.amountNgn });
       backHref = payment.userId === user.id ? "/tutor/subscription" : "/admin/subscriptions";
+    }
+  } else if (payment.productOrderId) {
+    const o = await db.query.productOrders.findFirst({ where: eq(productOrders.id, payment.productOrderId) });
+    if (o) {
+      items.push({ label: o.titleAtSale, detail: `${o.origin === "original" ? "TutorLink Original" : "Study material"} · order ${o.reference}`, amount: o.grossNgn });
+      if (Number(o.creditNgn) > 0) items.push({ label: "TutorLink-NG credit applied", amount: `-${o.creditNgn}` });
+      backHref = payment.userId === user.id ? (o.status === "paid" ? `/library/${o.id}` : "/dashboard/payments") : "/admin/marketplace/orders";
     }
   }
   if (items.length === 0) items = [{ label: payment.purpose === "booking" ? "Tutoring session" : "Tutor plan", amount: payment.amountNgn }];

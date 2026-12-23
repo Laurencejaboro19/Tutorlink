@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import type { MetadataRoute } from "next";
 import { db } from "@/db";
 import { challenges, packages, subjects, tutorProfiles, users } from "@/db/schema";
+import { searchProducts } from "@/server/products";
 import { platformDay } from "@/lib/time";
 
 export const revalidate = 3600;
@@ -24,6 +25,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages: MetadataRoute.Sitemap = [
     { url: `${base}/`, lastModified: now, changeFrequency: "daily", priority: 1 },
     { url: `${base}/tutors`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
+    { url: `${base}/materials`, lastModified: now, changeFrequency: "daily", priority: 0.8 },
+    { url: `${base}/originals`, lastModified: now, changeFrequency: "weekly", priority: 0.7 },
     { url: `${base}/pricing`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },
     { url: `${base}/challenges`, lastModified: now, changeFrequency: "daily", priority: 0.7 },
     { url: `${base}/leaderboard`, lastModified: now, changeFrequency: "daily", priority: 0.6 },
@@ -37,7 +40,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const [subjectRows, tutorRows, challengeRows] = await Promise.all([
+    const [subjectRows, tutorRows, challengeRows, materials] = await Promise.all([
       db.select({ id: subjects.id }).from(subjects).where(eq(subjects.active, true)),
       db
         .selectDistinct({ id: tutorProfiles.userId, updatedAt: tutorProfiles.updatedAt })
@@ -52,6 +55,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         .from(challenges)
         .where(and(eq(challenges.status, "published"), gt(challenges.scheduledFor, platformDay(new Date(Date.now() - 30 * 86_400_000)))))
         .limit(500),
+      searchProducts({ sort: "new" }, 2000),
     ]);
 
     return [
@@ -59,6 +63,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...subjectRows.map((s) => ({ url: `${base}/tutors?subject=${s.id}`, lastModified: now, changeFrequency: "daily" as const, priority: 0.5 })),
       ...tutorRows.map((t) => ({ url: `${base}/tutors/${t.id}`, lastModified: t.updatedAt ?? now, changeFrequency: "weekly" as const, priority: 0.8 })),
       ...challengeRows.map((c) => ({ url: `${base}/challenges/${c.id}`, lastModified: c.updatedAt ?? now, changeFrequency: "daily" as const, priority: 0.4 })),
+      ...materials.rows.map((m) => ({ url: `${base}/materials/${m.id}`, lastModified: m.publishedAt ?? now, changeFrequency: "weekly" as const, priority: 0.7 })),
     ];
   } catch (e) {
     // A sitemap is never worth a 500: fall back to the static pages.

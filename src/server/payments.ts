@@ -1,16 +1,18 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { payments, payouts, users, webhookEvents } from "@/db/schema";
+import { payments, payouts, refunds, users, webhookEvents } from "@/db/schema";
 import { appUrl } from "@/lib/email";
 import { compareNgn, ngn, percentOf, minNgn, type Ngn } from "@/lib/money";
+import { audit } from "@/lib/audit";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { onBookingPaid, onBookingPaymentFailed } from "./bookings";
-import { fetchTransfer, initializePayment, verifyByReference, verifyTransaction, type ProviderTransfer, type VerifiedTransaction } from "./flutterwave";
+import { flutterwaveConfigured, fetchTransfer, initializePayment, verifyByReference, verifyTransaction, type ProviderTransfer, type VerifiedTransaction } from "./flutterwave";
 import { postLedger } from "./ledger";
 import { markPayoutCompleted, markPayoutFailed } from "./payouts";
+import { onProductPaid, onProductPaymentFailed } from "./product-orders";
 import { onSubscriptionPaid, onSubscriptionPaymentFailed } from "./subscriptions";
 import { assertFeature } from "@/lib/features";
 
@@ -23,24 +25,29 @@ import { assertFeature } from "@/lib/features";
  * Flutterwave's verify endpoint; (2) the webhook — hash-checked, then re-verified. Both paths
  * converge in `applyVerification`, which is idempotent and transactional, so order and
  * duplication of events do not matter. A browser redirect is never treated as proof.
+ *
+ * Money that arrives after a checkout was closed here (people pay late, or fail once and pay on
+ * the second try) is still accepted when the provider says it is real. If what it paid for can
+ * no longer be delivered, a refund request is opened for finance, so it is never kept quietly.
  */
 
-export function newReference(prefix: "BK" | "SUB") {
+export function newReference(prefix: "BK" | "SUB" | "PRD") {
   return `TL-${prefix}-${Date.now().toString(36).toUpperCase()}-${randomBytes(4).toString("hex").toUpperCase()}`;
 }
 
 export async function createPaymentIntent(input: {
   userId: string;
-  purpose: "booking" | "subscription";
+  purpose: "booking" | "subscription" | "product";
   bookingId?: string;
   subscriptionId?: string;
+  productOrderId?: string;
   amountNgn: Ngn;
   title: string;
   description: string;
   tx?: Tx;
 }) {
   const exec = input.tx ?? db;
-  const reference = newReference(input.purpose === "booking" ? "BK" : "SUB");
+  const reference = newReference(({ booking: "BK", subscription: "SUB", product: "PRD" } as const)[input.purpose]);
   const [payment] = await exec
     .insert(payments)
     .values({
@@ -49,6 +56,7 @@ export async function createPaymentIntent(input: {
       purpose: input.purpose,
       bookingId: input.bookingId ?? null,
       subscriptionId: input.subscriptionId ?? null,
+      productOrderId: input.productOrderId ?? null,
       amountNgn: input.amountNgn,
       status: "initiated",
     })
@@ -65,14 +73,14 @@ export async function checkoutUrlFor(paymentId: string): Promise<string> {
   if (payment.checkoutUrl) return payment.checkoutUrl;
   const user = await db.query.users.findFirst({ where: eq(users.id, payment.userId) });
   if (!user) throw new DomainError("User not found.");
-  const title = payment.purpose === "booking" ? "TutorLink-NG session" : "TutorLink-NG subscription";
+  const [title, description] = { booking: ["TutorLink-NG session", "Tutoring session payment"], subscription: ["TutorLink-NG subscription", "Monthly tutor plan"], product: ["TutorLink-NG learning material", "Learning material"] }[payment.purpose];
   const { link } = await initializePayment({
     txRef: payment.reference,
     amount: payment.amountNgn,
     customer: { email: user.email, name: user.fullName, phonenumber: user.phone },
     redirectUrl: appUrl(`/payments/callback?ref=${encodeURIComponent(payment.reference)}`),
     title,
-    description: payment.purpose === "booking" ? "Tutoring session payment" : "Monthly tutor plan",
+    description,
     meta: { payment_id: payment.id, purpose: payment.purpose },
   });
   await db.update(payments).set({ checkoutUrl: link, updatedAt: new Date() }).where(eq(payments.id, payment.id));
@@ -83,7 +91,8 @@ export async function checkoutUrlFor(paymentId: string): Promise<string> {
 export async function reconcileByReference(reference: string, transactionId?: string | null) {
   const payment = await db.query.payments.findFirst({ where: eq(payments.reference, reference) });
   if (!payment) throw new DomainError("Unknown payment reference.");
-  if (payment.status !== "initiated") return payment; // already settled; idempotent
+  // Already settled; idempotent. A closed checkout is looked at again only when the provider sent a transaction back.
+  if (payment.status !== "initiated" && !(transactionId && isClosed(payment.status))) return payment;
   let verified: VerifiedTransaction | null = null;
   try {
     verified = transactionId ? await verifyTransaction(transactionId) : await verifyByReference(reference);
@@ -105,11 +114,13 @@ export async function applyVerification(v: VerifiedTransaction) {
       .where(eq(payments.reference, v.tx_ref))
       .for("update");
     if (!payment) throw new DomainError("Unknown payment reference.");
-    if (payment.status !== "initiated") return payment;
+    const late = isClosed(payment.status);
+    if (payment.status !== "initiated" && !(late && v.status === "successful")) return payment;
 
     const amountOk = v.currency === "NGN" && compareNgn(ngn(v.amount), payment.amountNgn) >= 0;
     const success = v.status === "successful" && amountOk;
 
+    if (!success && late) return payment;
     if (!success) {
       const reason = v.status !== "successful" ? `Provider status: ${v.status}${v.processor_response ? ` (${v.processor_response})` : ""}` : `Amount/currency mismatch: paid ${v.amount} ${v.currency}, expected ${payment.amountNgn} NGN`;
       const [updated] = await tx
@@ -127,6 +138,7 @@ export async function applyVerification(v: VerifiedTransaction) {
         .returning();
       if (payment.purpose === "booking" && payment.bookingId) await onBookingPaymentFailed(tx, payment.bookingId, updated);
       if (payment.purpose === "subscription" && payment.subscriptionId) await onSubscriptionPaymentFailed(tx, payment.subscriptionId, updated);
+      if (payment.purpose === "product" && payment.productOrderId) await onProductPaymentFailed(tx, payment.productOrderId, updated);
       return updated;
     }
 
@@ -141,6 +153,7 @@ export async function applyVerification(v: VerifiedTransaction) {
         providerTxId: String(v.id),
         providerRef: v.flw_ref,
         providerFeeNgn: providerFee,
+        failureReason: null,
         verificationPayload: v as object,
         verifiedAt: new Date(),
         updatedAt: new Date(),
@@ -149,12 +162,20 @@ export async function applyVerification(v: VerifiedTransaction) {
       .returning();
 
     await postLedger(tx, [
-      { kind: "payment_received", amountNgn: payment.amountNgn, paymentId: payment.id, bookingId: payment.bookingId, subscriptionId: payment.subscriptionId, userId: payment.userId, idempotencyKey: `pay:${payment.id}:received`, memo: `Flutterwave ${v.flw_ref}` },
-      { kind: "processing_fee", amountNgn: `-${providerFee}`, paymentId: payment.id, idempotencyKey: `pay:${payment.id}:fee`, memo: "Provider processing fee" },
+      { kind: "payment_received", amountNgn: payment.amountNgn, paymentId: payment.id, bookingId: payment.bookingId, subscriptionId: payment.subscriptionId, productOrderId: payment.productOrderId, userId: payment.userId, idempotencyKey: `pay:${payment.id}:received`, memo: `Flutterwave ${v.flw_ref}` },
+      { kind: "processing_fee", amountNgn: `-${providerFee}`, paymentId: payment.id, productOrderId: payment.productOrderId, idempotencyKey: `pay:${payment.id}:fee`, memo: "Provider processing fee" },
     ]);
 
-    if (payment.purpose === "booking" && payment.bookingId) await onBookingPaid(tx, payment.bookingId, updated);
-    if (payment.purpose === "subscription" && payment.subscriptionId) await onSubscriptionPaid(tx, payment.subscriptionId, updated);
+    let delivered = !late;
+    if (payment.purpose === "booking" && payment.bookingId && !late) await onBookingPaid(tx, payment.bookingId, updated);
+    if (payment.purpose === "subscription" && payment.subscriptionId && !late) await onSubscriptionPaid(tx, payment.subscriptionId, updated);
+    if (payment.purpose === "product" && payment.productOrderId) delivered = await onProductPaid(tx, payment.productOrderId, updated);
+    if (!delivered) {
+      // The slot, plan or product was released before the money came. Finance sends it back.
+      const what = { booking: "the booking was released", subscription: "the plan request was closed", product: "the order was closed" }[payment.purpose];
+      await tx.insert(refunds).values({ paymentId: payment.id, bookingId: payment.bookingId, requestedBy: payment.userId, amountNgn: payment.amountNgn, reason: `Paid after ${what}` });
+      await audit({ actorId: null, actorRole: "system", action: "payment.late", targetType: "payment", targetId: payment.id, after: { reference: payment.reference } }, tx);
+    }
     return updated;
   });
 }
@@ -241,6 +262,24 @@ export async function applyTransferEvent(data: Partial<ProviderTransfer> | undef
   }
   // NEW / PENDING: nothing has settled yet; a later delivery will carry the outcome.
   return `pending_${status.toLowerCase() || "unknown"}`;
+}
+
+const isClosed = (s: (typeof payments.$inferSelect)["status"]) => s === "cancelled" || s === "failed";
+
+/**
+ * Every 15 minutes: ask Flutterwave about checkouts that were opened and never reported back.
+ * This is what confirms a purchase when the buyer closed the page and no webhook came.
+ */
+export async function reconcileOpenPayments(limit = 20) {
+  if (!flutterwaveConfigured()) return { checked: 0, settled: 0 };
+  const rows = await db.select({ reference: payments.reference }).from(payments).where(and(inArray(payments.status, ["initiated"]), sql`${payments.checkoutUrl} is not null and ${payments.createdAt} between now() - interval '26 hours' and now() - interval '3 minutes'`)).orderBy(payments.updatedAt).limit(limit);
+  let settled = 0;
+  for (const r of rows) {
+    const p = await reconcileByReference(r.reference);
+    if (p.status !== "initiated") settled++;
+    else await db.update(payments).set({ updatedAt: new Date() }).where(eq(payments.id, p.id)); // the next run starts with others
+  }
+  return { checked: rows.length, settled };
 }
 
 /** Expire stale `initiated` payments (cron). Bookings on hold are released by the bookings cron. */

@@ -7,7 +7,7 @@ import { getSetting } from "./settings";
  * a switch takes effect everywhere at once — not only where a button is hidden.
  * Settings are cached for 30 seconds per server instance (lib/settings.ts).
  */
-export const SWITCHABLE_FEATURES = ["bookings", "challenges", "messaging", "referrals", "uploads"] as const;
+export const SWITCHABLE_FEATURES = ["bookings", "challenges", "marketplace", "messaging", "referrals", "uploads"] as const;
 export type SwitchableFeature = (typeof SWITCHABLE_FEATURES)[number];
 
 export async function disabledFeatures(): Promise<Set<string>> {

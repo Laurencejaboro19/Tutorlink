@@ -50,7 +50,9 @@ export function ActionForm({
     if (state?.ok) {
       const to = state.data?.redirectTo;
       onSuccess?.(state.data);
-      if (to) router.push(to);
+      // The payment page sends the browser on to Flutterwave, so it needs a real page load, and only one.
+      if (to?.startsWith("/pay/")) window.location.assign(to);
+      else if (to) router.push(to);
       else router.refresh();
     }
   }, [state, router, onSuccess]);

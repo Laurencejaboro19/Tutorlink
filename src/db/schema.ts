@@ -9,6 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   date,
   index,
@@ -68,7 +69,7 @@ export const subscriptionStatusEnum = pgEnum("subscription_status", [
   "expired",
 ]);
 export const subscriptionSourceEnum = pgEnum("subscription_source", ["paid", "promotional", "admin_grant", "complimentary", "activation_code"]);
-export const paymentPurposeEnum = pgEnum("payment_purpose", ["booking", "subscription"]);
+export const paymentPurposeEnum = pgEnum("payment_purpose", ["booking", "subscription", "product"]);
 export const paymentStatusEnum = pgEnum("payment_status", [
   "initiated",
   "successful",
@@ -85,6 +86,7 @@ export const ledgerKindEnum = pgEnum("ledger_kind", [
   "refund",
   "payout",
   "adjustment",
+  "originals_sale", // TutorLink Originals: the platform's own product income
 ]);
 export const bookingStatusEnum = pgEnum("booking_status", [
   "hold",
@@ -641,6 +643,7 @@ export const payments = pgTable(
     purpose: paymentPurposeEnum("purpose").notNull(),
     bookingId: uuid("booking_id"),
     subscriptionId: uuid("subscription_id"),
+    productOrderId: uuid("product_order_id"),
     amountNgn: numeric("amount_ngn", { precision: 12, scale: 2 }).notNull(),
     currency: varchar("currency", { length: 3 }).notNull().default("NGN"),
     status: paymentStatusEnum("status").notNull().default("initiated"),
@@ -689,6 +692,7 @@ export const ledgerEntries = pgTable(
     paymentId: uuid("payment_id").references(() => payments.id),
     bookingId: uuid("booking_id").references(() => bookings.id),
     subscriptionId: uuid("subscription_id"),
+    productOrderId: uuid("product_order_id"),
     tutorId: uuid("tutor_id"), // beneficiary tutor for earnings/payouts
     userId: uuid("user_id"), // payer / refunded user
     refundId: uuid("refund_id"),
@@ -711,6 +715,7 @@ export const refunds = pgTable("refunds", {
     .notNull()
     .references(() => payments.id),
   bookingId: uuid("booking_id").references(() => bookings.id),
+  productOrderId: uuid("product_order_id"),
   requestedBy: uuid("requested_by")
     .notNull()
     .references(() => users.id),
@@ -1992,3 +1997,250 @@ export const newsletterAutomations = pgTable("newsletter_automations", {
   updatedBy: uuid("updated_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ------------------------------------------------------------------ */
+/* Educational marketplace and TutorLink Originals                     */
+/* ------------------------------------------------------------------ */
+
+const when = (name: string) => timestamp(name, { withTimezone: true });
+const money = (name: string) => numeric(name, { precision: 12, scale: 2 });
+
+/** Kinds of material. `scope` says which shelf a kind belongs to; staff can add more. */
+export const productCategories = pgTable("product_categories", {
+  id: serial("id").primaryKey(),
+  slug: varchar("slug", { length: 60 }).notNull().unique(),
+  name: varchar("name", { length: 80 }).notNull(),
+  scope: varchar("scope", { length: 12 }).$type<"marketplace" | "originals">().notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+});
+
+export const productStatusEnum = pgEnum("product_status", ["draft", "in_development", "submitted", "editorial_review", "academic_review", "rejected", "approved", "published", "suspended", "removed", "archived"]);
+export const productOrderStatusEnum = pgEnum("product_order_status", ["pending", "paid", "cancelled", "refunded"]);
+
+export type ProductDetails = { title: string; description: string; categoryId: number; subjectId: number | null; level: string | null; examId: number | null; coverAssetId: string | null; length: string };
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** tutor = sold by a Premium+ tutor; original = owned or licensed by TutorLink-NG itself. */
+    origin: varchar("origin", { length: 8 }).$type<"tutor" | "original">().notNull(),
+    sellerId: uuid("seller_id").references(() => users.id),
+    createdBy: uuid("created_by").notNull(),
+    status: productStatusEnum("status").notNull().default("draft"),
+    title: varchar("title", { length: 160 }).notNull(),
+    description: text("description").notNull().default(""),
+    categoryId: integer("category_id").notNull().references(() => productCategories.id),
+    subjectId: integer("subject_id").references(() => subjects.id),
+    level: academicLevelEnum("level"),
+    examId: integer("exam_id").references(() => exams.id),
+    coverAssetId: uuid("cover_asset_id").references(() => mediaAssets.id, { onDelete: "set null" }),
+    length: varchar("length", { length: 80 }).notNull().default(""), // "120 pages", "14 lessons"
+    priceNgn: money("price_ngn").notNull(),
+    delivery: varchar("delivery", { length: 8 }).$type<"digital" | "physical">().notNull().default("digital"),
+    stock: integer("stock"), // physical goods only, for later
+    liveVersion: integer("live_version").notNull().default(0),
+    /** A new edition of something already on sale: details waiting for review while the current one stays available. */
+    revision: jsonb("revision").$type<ProductDetails & { notes: string }>(),
+    revisionStatus: varchar("revision_status", { length: 10 }).$type<"draft" | "submitted" | "rejected">(),
+    // The seller's confirmation that they may sell this
+    rightsStatement: text("rights_statement"),
+    rightsConfirmedAt: when("rights_confirmed_at"),
+    // TutorLink Originals: on what basis the platform sells it
+    rightsBasis: varchar("rights_basis", { length: 14 }).$type<"owned" | "licensed" | "commissioned">(),
+    rightsHolder: varchar("rights_holder", { length: 160 }),
+    rightsNote: text("rights_note"),
+    rightsTransferred: boolean("rights_transferred"), // commissioned work: true only with a signed assignment on file
+    rightsExpiresOn: date("rights_expires_on"),
+    reviewNote: text("review_note"),
+    reviewedBy: uuid("reviewed_by"),
+    reviewedAt: when("reviewed_at"),
+    submittedAt: when("submitted_at"),
+    publishedAt: when("published_at"),
+    createdAt: when("created_at").notNull().defaultNow(),
+    updatedAt: when("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("products_shelf_idx").on(t.status, t.origin, t.publishedAt), index("products_seller_idx").on(t.sellerId, t.status)],
+);
+
+/** Files of a product. A file belongs to versions addedIn … removedIn − 1, so buyers of a live version never see drafts. */
+export const productFiles = pgTable(
+  "product_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 8 }).$type<"main" | "preview" | "rights">().notNull(),
+    title: varchar("title", { length: 160 }).notNull(),
+    contentType: varchar("content_type", { length: 120 }).notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    storageKey: text("storage_key").notNull(),
+    downloadUrl: text("download_url"),
+    sha256: varchar("sha256", { length: 64 }),
+    pages: integer("pages"),
+    warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+    addedIn: integer("added_in").notNull(),
+    removedIn: integer("removed_in"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    uploadedBy: uuid("uploaded_by").notNull(),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("product_files_idx").on(t.productId, t.kind), index("product_files_sha_idx").on(t.sha256)],
+);
+
+export const productVersions = pgTable(
+  "product_versions",
+  {
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    notes: text("notes").notNull().default(""),
+    publishedBy: uuid("published_by"),
+    publishedAt: when("published_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.version] })],
+);
+
+/** One purchase of one product. Money figures are fixed at the moment of sale. */
+export const productOrders = pgTable(
+  "product_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reference: varchar("reference", { length: 30 }).notNull().unique(),
+    productId: uuid("product_id").notNull().references(() => products.id),
+    origin: varchar("origin", { length: 8 }).$type<"tutor" | "original">().notNull(),
+    buyerId: uuid("buyer_id").notNull().references(() => users.id),
+    sellerId: uuid("seller_id").references(() => users.id),
+    status: productOrderStatusEnum("status").notNull().default("pending"),
+    titleAtSale: varchar("title_at_sale", { length: 160 }).notNull(),
+    versionAtSale: integer("version_at_sale").notNull(),
+    grossNgn: money("gross_ngn").notNull(),
+    creditNgn: money("credit_ngn").notNull().default("0"),
+    amountDueNgn: money("amount_due_ngn").notNull(),
+    planCodeAtSale: planCodeEnum("plan_code_at_sale"),
+    commissionPct: numeric("commission_pct", { precision: 5, scale: 2 }).notNull(),
+    commissionNgn: money("commission_ngn").notNull(),
+    feeBearer: varchar("fee_bearer", { length: 8 }).$type<"platform" | "seller">().notNull().default("platform"),
+    processingFeeNgn: money("processing_fee_ngn").notNull().default("0"),
+    sellerEarningNgn: money("seller_earning_ngn").notNull(), // gross − commission
+    netPayableNgn: money("net_payable_ngn").notNull(), // seller earning − the fee, where the seller bears it
+    paymentId: uuid("payment_id"),
+    payableFrom: when("payable_from"), // when the seller's share can be withdrawn
+    paidAt: when("paid_at"),
+    refundedAt: when("refunded_at"),
+    expiresAt: when("expires_at"),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("product_orders_owned_uq").on(t.buyerId, t.productId).where(sql`status = 'paid'`),
+    index("product_orders_buyer_idx").on(t.buyerId, t.createdAt),
+    index("product_orders_seller_idx").on(t.sellerId, t.paidAt),
+    index("product_orders_product_idx").on(t.productId, t.status),
+  ],
+);
+
+export const productReviews = pgTable(
+  "product_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    orderId: uuid("order_id").notNull().unique().references(() => productOrders.id),
+    buyerId: uuid("buyer_id").notNull().references(() => users.id),
+    rating: smallint("rating").notNull(),
+    comment: text("comment").notNull().default(""),
+    status: reviewStatusEnum("status").notNull().default("published"),
+    createdAt: when("created_at").notNull().defaultNow(),
+    updatedAt: when("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("product_reviews_idx").on(t.productId, t.status)],
+);
+
+export const productDownloads = pgTable(
+  "product_downloads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id").notNull().references(() => productOrders.id),
+    fileId: uuid("file_id").notNull().references(() => productFiles.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    how: varchar("how", { length: 8 }).$type<"download" | "open">().notNull(),
+    at: when("at").notNull().defaultNow(),
+  },
+  (t) => [index("product_downloads_idx").on(t.userId, t.at), index("product_downloads_order_idx").on(t.orderId)],
+);
+
+/** A buyer's problem with a purchase. Staff settle it with a refund or an explanation. */
+export const productIssues = pgTable(
+  "product_issues",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id").notNull().references(() => productOrders.id),
+    openedBy: uuid("opened_by").notNull().references(() => users.id),
+    kind: varchar("kind", { length: 20 }).notNull(),
+    message: text("message").notNull(),
+    status: varchar("status", { length: 10 }).$type<"open" | "refunding" | "refunded" | "declined">().notNull().default("open"),
+    note: text("note"),
+    refundId: uuid("refund_id"),
+    handledBy: uuid("handled_by"),
+    createdAt: when("created_at").notNull().defaultNow(),
+    closedAt: when("closed_at"),
+  },
+  (t) => [uniqueIndex("product_issues_open_uq").on(t.orderId).where(sql`status in ('open', 'refunding')`), index("product_issues_idx").on(t.status, t.createdAt)],
+);
+
+export const copyrightClaims = pgTable("copyright_claims", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  productId: uuid("product_id").notNull().references(() => products.id),
+  reporterId: uuid("reporter_id").references(() => users.id),
+  reporterName: varchar("reporter_name", { length: 120 }).notNull(),
+  reporterEmail: varchar("reporter_email", { length: 200 }).notNull(),
+  work: text("work").notNull(),
+  evidence: text("evidence").notNull().default(""),
+  status: varchar("status", { length: 10 }).$type<"open" | "upheld" | "rejected">().notNull().default("open"),
+  note: text("note"),
+  handledBy: uuid("handled_by"),
+  createdAt: when("created_at").notNull().defaultNow(),
+  closedAt: when("closed_at"),
+});
+
+/** People who work on TutorLink Originals. Not an admin role: it opens only the publishing workspace. */
+export const PUBLISHING_ROLES = ["author", "content_developer", "editor", "academic_reviewer"] as const;
+export const publishingStaff = pgTable(
+  "publishing_staff",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 20 }).$type<(typeof PUBLISHING_ROLES)[number]>().notNull(),
+    addedBy: uuid("added_by"),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.role] })],
+);
+
+/** Who made an Original, and on what terms. People need not have an account. */
+export const productContributors = pgTable(
+  "product_contributors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id),
+    name: varchar("name", { length: 120 }).notNull(),
+    role: varchar("role", { length: 20 }).$type<(typeof PUBLISHING_ROLES)[number]>().notNull(),
+    credited: boolean("credited").notNull().default(true), // shown on the product page
+    terms: text("terms").notNull().default(""),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("product_contributors_idx").on(t.productId), index("product_contributors_user_idx").on(t.userId)],
+);
+
+/** Editorial history: every move between statuses, with who and why. */
+export const productEvents = pgTable(
+  "product_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id"),
+    fromStatus: varchar("from_status", { length: 20 }),
+    toStatus: varchar("to_status", { length: 20 }).notNull(),
+    note: text("note"),
+    createdAt: when("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("product_events_idx").on(t.productId, t.createdAt)],
+);

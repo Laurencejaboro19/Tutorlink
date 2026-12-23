@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         <li>Account data: name, email, phone, password hash, location (state, LGA, city).</li>
         <li>Verification data for tutors, students and guardians: identity document type, number and photo, and qualification documents. Numbers are encrypted, files are private, and none of it is shown publicly.</li>
         <li>Camera pictures and a movement report, when your role needs the camera check. These count as sensitive personal data, so we ask for your consent first.</li>
-        <li>Transaction data: bookings, payment references and status from Flutterwave. We never store full card numbers.</li>
+        <li>Transaction data: bookings, payment references and status from Flutterwave, and materials you buy, with when you open or download them. We never store full card numbers.</li>
         <li>Activity data: challenge attempts, game scores, learning days, streaks, credits, reviews, notifications, security logs (IP address, user agent).</li>
         <li>Learning choices: your level, interests, reminder times and nickname. Leaderboards and achievement pages show a name or nickname, badges and streaks only. Learners under 18 always appear under a nickname.</li>
         <li>If you turn on push notifications: an address from your browser’s own push service for that device. Turning them off deletes it.</li>
@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       <p>We ask you to follow a few random movements so a reviewer can tell that a real person is there. Your own device tracks the movements. We receive one picture per movement and a short report, and a trained reviewer compares them with your document. No outside company receives them today, and a computer never makes the final decision alone.</p>
       <p>You can withdraw your consent and delete these pictures from the <Link href="/verify">verification page</Link>. They are deleted automatically 30 days after a decision, and the document photo after a year. We never run a camera check on a child. A parent or guardian gives consent for a child&apos;s sessions instead, and can withdraw it.</p>
       <h2>Sharing</h2>
-      <p>Tutors and students see each other&apos;s display name and contact phone only for confirmed bookings. We share data with Flutterwave (payments), our hosting and database providers, and when required by law.</p>
+      <p>Tutors and students see each other&apos;s display name and contact phone only for confirmed bookings. A tutor who sells you a material sees your first name, never your email or phone. We share data with Flutterwave (payments), our hosting and database providers, and when required by law.</p>
       <h2>Retention and deletion</h2>
       <p>You can delete your account from Settings. Personal details are removed immediately; booking and financial records are retained for accounting and legal purposes (up to 7 years) in minimised form.</p>
       <h2>Your rights</h2>

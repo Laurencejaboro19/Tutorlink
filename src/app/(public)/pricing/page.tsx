@@ -14,7 +14,7 @@ export default async function PricingPage() {
   const features: Record<string, string[]> = {
     free: ["Core marketplace listing", `Up to ${freeLimit} published packages`, "Bookings, availability & reviews", "Daily challenge creation (reviewed)"],
     premium: ["Everything in Free", "Unlimited packages", "Higher visibility eligibility & profile boost", "Teaching & earnings analytics"],
-    premium_plus: ["Everything in Premium", "Enhanced promotional placement (labelled)", "Priority verification review", "Lowest commission on every session"],
+    premium_plus: ["Everything in Premium", "Enhanced promotional placement (labelled)", "Priority verification review", "Sell notes, past questions and lessons in the marketplace", "Lowest commission on every session"],
   };
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">

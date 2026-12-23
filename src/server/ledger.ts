@@ -12,6 +12,7 @@ import { fromKobo, toKobo, type Ngn } from "@/lib/money";
  *   tutor_earning       +amount   tutor's share of a booking (tutor bucket, tutorId set)
  *   refund              -amount   money returned to payer; paired with negative commission/earning rows
  *   payout              -amount   paid out to tutor (tutor bucket)
+ *   originals_sale      +amount   sale of a TutorLink Original: the platform's own income
  *   adjustment          ±amount   explicit admin correction, memo required
  * Each row has an idempotencyKey; replays are no-ops.
  */
@@ -25,6 +26,7 @@ export async function postLedger(
     paymentId?: string | null;
     bookingId?: string | null;
     subscriptionId?: string | null;
+    productOrderId?: string | null;
     tutorId?: string | null;
     userId?: string | null;
     refundId?: string | null;

@@ -8,6 +8,7 @@ import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import { FlutterwaveError, refundTransaction } from "./flutterwave";
 import { postLedger } from "./ledger";
+import { onProductRefunded, onProductRefundRejected } from "./product-orders";
 
 /**
  * Refund lifecycle
@@ -60,6 +61,7 @@ export async function rejectRefund(adminId: string, refundId: string, note: stri
     if (r.status !== "requested" && r.status !== "approved" && r.status !== "failed") throw new DomainError(`A ${refundStatusLabel(r.status).toLowerCase()} refund cannot be rejected.`);
     const [updated] = await tx.update(refunds).set({ status: "rejected", reviewedBy: adminId, reviewNote: reason, updatedAt: new Date() }).where(eq(refunds.id, r.id)).returning();
     await audit({ actorId: adminId, actorRole: "admin", action: "refund.rejected", targetType: "refund", targetId: r.id, before: { status: r.status }, after: { status: "rejected", note: reason } }, tx);
+    if (r.productOrderId) await onProductRefundRejected(tx, r.productOrderId, reason);
     const payment = await tx.query.payments.findFirst({ where: eq(payments.id, r.paymentId) });
     if (payment) {
       await notify({ userId: payment.userId, type: "refund.rejected", title: "Refund request declined", body: reason, href: r.bookingId ? `/dashboard/bookings/${r.bookingId}` : "/dashboard/payments", dedupeKey: `notify:refund:${r.id}:rejected` }, tx);
@@ -129,7 +131,7 @@ export async function executeRefund(adminId: string, refundId: string) {
 
     // Cash leg only; commission/earning reversals were posted by bookings.ts at cancellation/dispute.
     await postLedger(tx, [
-      { kind: "refund", amountNgn: `-${r.amountNgn}`, paymentId: payment.id, bookingId: r.bookingId, userId: payment.userId, refundId: r.id, idempotencyKey: `refund:${r.id}:cash`, memo: `Refund to payer (Flutterwave ${providerRes.id})`, createdBy: adminId },
+      { kind: "refund", amountNgn: `-${r.amountNgn}`, paymentId: payment.id, bookingId: r.bookingId, productOrderId: r.productOrderId, userId: payment.userId, refundId: r.id, idempotencyKey: `refund:${r.id}:cash`, memo: `Refund to payer (Flutterwave ${providerRes.id})`, createdBy: adminId },
     ]);
 
     const [{ total }] = await tx.select({ total: sql<string>`coalesce(sum(${refunds.amountNgn}),0)` }).from(refunds).where(and(eq(refunds.paymentId, payment.id), eq(refunds.status, "completed")));
@@ -143,6 +145,8 @@ export async function executeRefund(adminId: string, refundId: string) {
         await tx.update(bookings).set({ status: "refunded", updatedAt: new Date() }).where(eq(bookings.id, b.id));
       }
     }
+
+    if (r.productOrderId) await onProductRefunded(tx, r.productOrderId, adminId);
 
     await audit({ actorId: adminId, actorRole: "admin", action: "refund.completed", targetType: "refund", targetId: r.id, after: { amountNgn: r.amountNgn, providerRef: String(providerRes.id), paymentStatus: fullyRefunded ? "refunded" : "partially_refunded" } }, tx);
     await notify({ userId: payment.userId, type: "refund.completed", title: "Refund sent", body: `₦${Number(r.amountNgn).toLocaleString("en-NG")} is on its way back to the card or account you paid with. Banks can take 3–10 working days to show it.`, href: r.bookingId ? `/dashboard/bookings/${r.bookingId}` : "/dashboard/payments", dedupeKey: `notify:refund:${r.id}:completed` }, tx);

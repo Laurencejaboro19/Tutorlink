@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications } from "@/db/schema";
+import { notifications, publishingStaff } from "@/db/schema";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { APP_NAME, homeHref } from "@/lib/brand";
 import { maintenanceState } from "@/lib/features";
@@ -21,6 +21,8 @@ export const studentNav: NavItem[] = [
   { href: "/dashboard", label: "Overview", exact: true },
   { href: "/tutors", label: "Find tutors" },
   { href: "/dashboard/bookings", label: "My sessions" },
+  { href: "/materials", label: "Study materials" },
+  { href: "/library", label: "My Library" },
   { href: "/messages", label: "Messages" },
   { href: "/dashboard/learners", label: "Learners & wards" },
   { href: "/verify", label: "Verification" },
@@ -40,6 +42,7 @@ export const tutorNav: NavItem[] = [
   { href: "/tutor/availability", label: "Availability & areas" },
   { href: "/tutor/profile", label: "Profile & documents" },
   { href: "/verify", label: "Verification" },
+  { href: "/tutor/marketplace", label: "My Marketplace" },
   { href: "/tutor/earnings", label: "Earnings" },
   { href: "/tutor/subscription", label: "Subscription" },
   { href: "/tutor/challenges", label: "My challenges" },
@@ -60,6 +63,8 @@ export const adminNav: NavItem[] = [
   { href: "/admin/subscriptions", label: "Subscriptions", perm: ["subscriptions.manage", "plans.configure"] },
   { href: "/admin/premium", label: "Premium access", perm: "premium.grant" },
   { href: "/admin/courses", label: "Courses & disciplines", perm: "courses.manage" },
+  { href: "/admin/marketplace", label: "Marketplace", perm: ["marketplace.review", "marketplace.manage", "marketplace.reports"] },
+  { href: "/publishing", label: "TutorLink Originals", perm: ["originals.manage", "originals.editorial", "originals.academic", "originals.rights", "originals.publish", "originals.reports"] },
   { href: "/admin/365", label: "TutorLink 365", perm: "engagement.manage" },
   { href: "/admin/moments", label: "Moments & themes", perm: "moments.manage" },
   { href: "/admin/newsletters", label: "Newsletters", perm: "newsletter.view" },
@@ -90,12 +95,13 @@ async function unreadCount(userId: string) {
 }
 
 export async function AppHeader({ user }: { user: CurrentUser | null }) {
-  const [unread, maint, { primary: moment }] = await Promise.all([user ? unreadCount(user.id) : Promise.resolve(0), maintenanceState(), currentMoments()]);
+  const [unread, maint, { primary: moment }, publishing] = await Promise.all([user ? unreadCount(user.id) : 0, maintenanceState(), currentMoments(), user ? db.$count(publishingStaff, eq(publishingStaff.userId, user.id)) : 0]);
   const workspaces = user
     ? [
         ...(user.isStudent ? [{ href: "/dashboard", label: "Student" }] : []),
         ...(user.isTutor ? [{ href: "/tutor", label: "Tutor" }] : []),
         ...(user.adminRole ? [{ href: "/admin", label: "Admin" }] : []),
+        ...(publishing && !user.adminRole ? [{ href: "/publishing", label: "Publishing" }] : []),
       ]
     : [];
   return (
@@ -116,6 +122,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
           <NavLink href="/tutors">Find tutors</NavLink>
           <NavLink href="/courses">Courses</NavLink>
+          <NavLink href="/materials">Materials</NavLink>
           <NavLink href="/challenges">Challenges</NavLink>
           <NavLink href="/leaderboard">Leaderboard</NavLink>
           <NavLink href="/pricing">For tutors</NavLink>
@@ -161,6 +168,8 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
             items={[
               { href: "/tutors", label: "Find tutors" },
               { href: "/courses", label: "Courses & skills" },
+              { href: "/materials", label: "Study materials" },
+              { href: "/originals", label: "TutorLink Originals" },
               { href: "/challenges", label: "Daily challenges" },
               { href: "/leaderboard", label: "Leaderboard" },
               { href: "/pricing", label: "For tutors" },
@@ -169,6 +178,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
                     ...(user.isStudent ? studentNav.map((i) => ({ ...i, label: `Student · ${i.label}` })) : []),
                     ...(user.isTutor ? tutorNav.map((i) => ({ ...i, label: `Tutor · ${i.label}` })) : []),
                     ...(user.adminRole ? adminNavFor(effectivePermissions(user.adminRole)).map((i) => ({ ...i, label: `Admin · ${i.label}` })) : []),
+                    ...(publishing && !user.adminRole ? [{ href: "/publishing", label: "Publishing" }] : []),
                     { href: "/account", label: "Account settings" },
                   ]
                 : [
@@ -201,6 +211,8 @@ export async function SiteFooter() {
           <ul className="mt-3 space-y-2 text-sm text-ink-600">
             <li><Link href="/tutors" className="hover:text-brand-600">Find a tutor</Link></li>
             <li><Link href="/courses" className="hover:text-brand-600">Courses &amp; skills</Link></li>
+            <li><Link href="/materials" className="hover:text-brand-600">Study materials</Link></li>
+            <li><Link href="/originals" className="hover:text-brand-600">TutorLink Originals</Link></li>
             <li><Link href="/register?as=guardian" className="hover:text-brand-600">For parents &amp; guardians</Link></li>
             <li><Link href="/challenges" className="hover:text-brand-600">Daily challenges</Link></li>
             <li><Link href="/leaderboard" className="hover:text-brand-600">Leaderboard &amp; rewards</Link></li>

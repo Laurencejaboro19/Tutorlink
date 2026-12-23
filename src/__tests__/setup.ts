@@ -9,6 +9,17 @@ import "./env";
 import { afterAll, beforeAll } from "vitest";
 
 const NON_REFERENCE_TABLES = [
+  "product_events",
+  "product_contributors",
+  "publishing_staff",
+  "copyright_claims",
+  "product_issues",
+  "product_downloads",
+  "product_reviews",
+  "product_orders",
+  "product_versions",
+  "product_files",
+  "products",
   "newsletter_links",
   "newsletter_recipients",
   "newsletter_campaigns",
@@ -94,6 +105,7 @@ export async function prepareDatabase() {
   const { rows } = await pool.query("select (select count(*) from subscription_plans)::int as plans, (select count(*) from states)::int as states, (select count(*) from subjects)::int as subjects, (select count(*) from theme_events)::int as events");
   if (Number(rows[0].plans) < 3 || Number(rows[0].states) < 30 || Number(rows[0].subjects) < 1 || Number(rows[0].events) < 1) {
     const { seedReferenceData } = await import("@/db/seed");
+    if (Number(rows[0].events) < 1) await pool.query("delete from platform_settings where key = 'moments.seeded'");
     await seedReferenceData();
   }
   prepared = true;
@@ -102,6 +114,8 @@ export async function prepareDatabase() {
 export async function truncateAll() {
   const { pool } = await getDb();
   await pool.query(`truncate table ${NON_REFERENCE_TABLES.map((t) => `"${t}"`).join(", ")} restart identity cascade`);
+  // Not truncated: that would empty theme_events too, which points at it.
+  await pool.query("delete from media_assets");
 }
 
 type Location = { stateId: number; lgaId: number; cityId: number };

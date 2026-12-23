@@ -6,7 +6,7 @@ export const metadata = { title: "Terms of service" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of service" updated="October 2026">
+    <LegalPage title="Terms of service" updated="December 2026">
       <p>These terms govern use of TutorLink-NG (&ldquo;the platform&rdquo;), a marketplace that connects learners with independent tutors in Nigeria. By creating an account you agree to them. TutorLink-NG is a marketplace: tutors are independent providers, not employees of TutorLink-NG.</p>
       <h2>Accounts</h2>
       <ul>
@@ -27,6 +27,17 @@ export default function TermsPage() {
         <li>Tutors must provide accurate identity and qualification information and keep their availability current.</li>
         <li>A platform commission (30% Free, 20% Premium, 10% Premium+) is deducted from each completed session at the rate in force when the session was booked.</li>
         <li>Earnings become eligible for payout after session completion and the dispute window; payouts require verified bank details and may be reviewed.</li>
+      </ul>
+      <h2>Study materials</h2>
+      <ul>
+        <li>A material you buy is for your own learning. You may not share, resell or upload it anywhere. PDFs carry your name and order number.</li>
+        <li>You keep a material you bought even if its seller closes their shop. We close it only when it was refunded or removed because it breaks copyright, and then you can ask for your money back.</li>
+        <li>If a material cannot be opened, is not what was described or is of poor quality, report it from My Library within 14 days. We decide on a refund to the way you paid.</li>
+        <li>Only verified tutors on Premium+ can sell. A seller states that they own the work or have permission to sell it. Each new material and each new version is reviewed before it goes on sale, but the seller remains responsible for it.</li>
+        <li>Our commission on a sale is the rate of the seller&apos;s plan on that day. A seller can withdraw their share 7 days after the sale, or later while a problem is being looked at.</li>
+        <li>When a Premium+ plan ends, the seller cannot add or change materials, and the shop is hidden 7 days later. Sales, earnings and buyers&apos; libraries are not affected.</li>
+        <li>TutorLink Originals are published by TutorLink-NG itself, not by a tutor.</li>
+        <li>If your work is sold here without your permission, use &ldquo;Report copyright&rdquo; on the material&apos;s page. We remove it when the report is right, and may close the seller&apos;s shop.</li>
       </ul>
       <h2>Challenges, leaderboards and rewards</h2>
       <p>Reward eligibility rules are published on the &ldquo;How rewards work&rdquo; page and may change prospectively. Fraud, automated participation, fake accounts or manipulated engagement voids eligibility and may lead to suspension.</p>

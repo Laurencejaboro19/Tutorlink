@@ -11,6 +11,7 @@ import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { FlutterwaveError, initiateTransfer } from "./flutterwave";
 import { postLedger, tutorBalances } from "./ledger";
+import { heldProductEarnings } from "./product-orders";
 
 /**
  * Payout lifecycle
@@ -127,8 +128,10 @@ export async function requestableBalance(tutorId: string, tx?: Tx) {
   const exec = tx ?? db;
   const balances = await tutorBalances(tutorId, tx);
   const pending = await pendingPayoutTotals(tutorId, exec);
-  const requestable = subNgn(balances.available, pending.requested);
-  return { ...balances, pendingRequested: pending.requested, inFlight: fromKobo(toKobo(pending.approved) + toKobo(pending.initiated)), requestable: toKobo(requestable) < 0n ? "0.00" : requestable };
+  // A product sale can be refunded for some days, so its earning is not withdrawable yet.
+  const held = await heldProductEarnings(tutorId, exec);
+  const requestable = subNgn(subNgn(balances.available, pending.requested), held);
+  return { ...balances, held, pendingRequested: pending.requested, inFlight: fromKobo(toKobo(pending.approved) + toKobo(pending.initiated)), requestable: toKobo(requestable) < 0n ? "0.00" : requestable };
 }
 
 /* ---------------- tutor: request / cancel ---------------- */

@@ -589,7 +589,7 @@ export async function listPayments(f: { status?: string; purpose?: string; from?
   const p = page(f.page);
   const conds: SQL[] = [];
   if (f.status && (payments.status.enumValues as readonly string[]).includes(f.status)) conds.push(eq(payments.status, f.status as (typeof payments.status.enumValues)[number]));
-  if (f.purpose === "booking" || f.purpose === "subscription") conds.push(eq(payments.purpose, f.purpose));
+  if (f.purpose === "booking" || f.purpose === "subscription" || f.purpose === "product") conds.push(eq(payments.purpose, f.purpose));
   const r = dayRange(f.from, f.to);
   if (r.from) conds.push(gte(payments.createdAt, r.from));
   if (r.to) conds.push(lte(payments.createdAt, r.to));
@@ -1087,6 +1087,15 @@ export const settingDescriptions: Record<SettingKey, string> = {
   "newsletter.require_approval": "Staff other than the Super Admin need another person's approval before a newsletter can go out.",
   "newsletter.daily_cap": "Most newsletters sent in any 24 hours. A Gmail mailbox allows about 500 messages a day in total.",
   "newsletter.per_run": "Most newsletters sent in one 15-minute run.",
+  "marketplace.min_price_ngn": "Lowest price of a paid learning material, in naira. Free materials are allowed.",
+  "marketplace.max_price_ngn": "Highest price of a learning material, in naira.",
+  "marketplace.fee_bearer": "Who pays the card processing fee on a tutor's product: platform or seller.",
+  "marketplace.hold_days": "Days after a sale before the tutor can withdraw what it earned.",
+  "marketplace.refund_days": "Days after buying in which a buyer can report a problem and ask for a refund.",
+  "marketplace.lapse_grace_days": "Days a tutor's products stay on sale after Premium+ ends.",
+  "marketplace.credit_pct": "Largest share of a tutor's product that credits can pay. The platform covers it, so the tutor still earns in full.",
+  "originals.credit_pct": "Largest share of a TutorLink Original that credits can pay.",
+  "originals.imprint": "Publishing name shown on TutorLink Originals.",
   "credits.max_redeem_pct_of_booking": "Largest share of a booking's price that can be paid with credits.",
   "challenge.default_time_limit_seconds": "Default time limit for a new challenge, in seconds.",
   "challenge.default_max_attempts": "Default number of attempts a student gets per challenge.",

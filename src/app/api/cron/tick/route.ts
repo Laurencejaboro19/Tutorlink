@@ -6,6 +6,8 @@ import { flushEmailQueue } from "@/server/email-queue";
 import { autoProtectStreaks } from "@/server/engagement";
 import { flushNewsletters, startDueCampaigns } from "@/server/newsletter";
 import { runAutomations } from "@/server/newsletter-automations";
+import { reconcileOpenPayments } from "@/server/payments";
+import { expireProductOrders } from "@/server/product-orders";
 import { flushPushQueue } from "@/server/push";
 import { sendStreakReminders } from "@/server/reminders";
 
@@ -25,7 +27,9 @@ export async function GET(req: Request) {
     const outcome: Record<string, unknown> = {};
     const steps: [string, () => Promise<unknown>][] = [
       ...(slot < 4 ? ([["dailyChallenges", () => buildDailyChallenges(now)], ["protected", () => autoProtectStreaks(now)]] as [string, () => Promise<unknown>][]) : []),
+      ["payments", () => reconcileOpenPayments()],
       ["expiredHolds", expireHolds],
+      ["expiredOrders", () => expireProductOrders(now)],
       ["reminders", () => sendStreakReminders(now)],
       ["push", () => flushPushQueue()],
       ["emails", () => flushEmailQueue({ limit: 40 })],

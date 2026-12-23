@@ -111,6 +111,14 @@ export const TYPE_CATEGORIES: Readonly<Record<string, CategoryKey>> = {
   "opportunity.new": "opportunities",
   "opportunity.update": "opportunities",
 
+  // learning materials
+  "product.bought": "payments",
+  "product.sold": "payments",
+  "product.payment_failed": "payments",
+  "product.refunded": "payments",
+  "product.review": "account",
+  "product.issue": "payments",
+
   // payments — money in, money out, plans
   "booking.payment_failed": "payments", // payment outcome, not a schedule change
   "refund.completed": "payments",
