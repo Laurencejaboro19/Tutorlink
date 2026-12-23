@@ -1835,3 +1835,160 @@ export const pushSubscriptions = pgTable(
   },
   (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );
+
+/* ------------------------------------------------------------------ */
+/* TutorLink Moments, media library and newsletters                    */
+/* ------------------------------------------------------------------ */
+
+/** Images staff upload for themes, newsletters and product covers. Served publicly from /media/[id]. */
+export const mediaAssets = pgTable("media_assets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  purpose: varchar("purpose", { length: 12 }).$type<"theme" | "newsletter" | "cover" | "preview">().notNull(),
+  storageKey: text("storage_key").notNull(),
+  downloadUrl: text("download_url"),
+  contentType: varchar("content_type", { length: 40 }).notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  alt: varchar("alt", { length: 200 }).notNull().default(""),
+  ownerId: uuid("owner_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const themeEvents = pgTable(
+  "theme_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: varchar("key", { length: 40 }).unique(), // built-in events only
+    name: varchar("name", { length: 80 }).notNull(),
+    kind: varchar("kind", { length: 12 }).$type<"theme" | "announcement">().notNull().default("theme"),
+    rule: jsonb("rule").$type<import("@/lib/moments").DateRule>().notNull(),
+    leadDays: smallint("lead_days").notNull().default(0),
+    tailDays: smallint("tail_days").notNull().default(0),
+    message: varchar("message", { length: 200 }).notNull(),
+    linkLabel: varchar("link_label", { length: 40 }),
+    linkHref: varchar("link_href", { length: 300 }),
+    palette: jsonb("palette").$type<import("@/lib/moments").Palette>().notNull(),
+    motif: varchar("motif", { length: 20 }).notNull().default("star"),
+    animation: varchar("animation", { length: 20 }).notNull().default("none"),
+    doodleAssetId: uuid("doodle_asset_id").references(() => mediaAssets.id, { onDelete: "set null" }),
+    heroAssetId: uuid("hero_asset_id").references(() => mediaAssets.id, { onDelete: "set null" }),
+    interaction: jsonb("interaction").$type<import("@/lib/moments").Interaction>().notNull().default(sql`'{"type":"none"}'::jsonb`),
+    priority: smallint("priority").notNull().default(50),
+    enabled: boolean("enabled").notNull().default(true),
+    forcedUntil: timestamp("forced_until", { withTimezone: true }), // switched on by hand until this moment
+    createdBy: uuid("created_by"),
+    updatedBy: uuid("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("theme_events_enabled_idx").on(t.enabled)],
+);
+
+/** Who has said yes to promotional email. No row means they were never asked. */
+export const newsletterSubscriptions = pgTable("newsletter_subscriptions", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  subscribed: boolean("subscribed").notNull(),
+  source: varchar("source", { length: 20 }).notNull(), // signup | account | email_link | one_click | complaint
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const newsletterCampaigns = pgTable(
+  "newsletter_campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 120 }).notNull(),
+    subject: varchar("subject", { length: 150 }).notNull(),
+    preheader: varchar("preheader", { length: 200 }).notNull().default(""),
+    blocks: jsonb("blocks").$type<import("@/lib/newsletter-blocks").Block[]>().notNull(),
+    audience: jsonb("audience").$type<string[]>().notNull(),
+    alsoNotify: boolean("also_notify").notNull().default(false), // also an in-app and push notice
+    status: varchar("status", { length: 12 }).$type<"draft" | "in_review" | "approved" | "scheduled" | "sending" | "paused" | "sent" | "cancelled">().notNull().default("draft"),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+    automationKey: varchar("automation_key", { length: 30 }),
+    runKey: varchar("run_key", { length: 80 }).unique(), // one campaign per automation run
+    recipientCount: integer("recipient_count").notNull().default(0),
+    reviewNote: varchar("review_note", { length: 300 }),
+    createdBy: uuid("created_by"),
+    updatedBy: uuid("updated_by"),
+    submittedBy: uuid("submitted_by"),
+    approvedBy: uuid("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("newsletter_campaigns_status_idx").on(t.status, t.scheduledAt)],
+);
+
+export const newsletterRecipients = pgTable(
+  "newsletter_recipients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => newsletterCampaigns.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 254 }).notNull(),
+    status: varchar("status", { length: 12 }).$type<"queued" | "sending" | "sent" | "failed" | "skipped" | "bounced" | "complained">().notNull().default("queued"),
+    attempts: smallint("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    error: varchar("error", { length: 300 }),
+    providerId: varchar("provider_id", { length: 120 }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("newsletter_recipients_person_uq").on(t.campaignId, t.userId),
+    uniqueIndex("newsletter_recipients_email_uq").on(t.campaignId, sql`lower(${t.email})`),
+    index("newsletter_recipients_queue_idx").on(t.nextAttemptAt).where(sql`status in ('queued', 'sending')`),
+    index("newsletter_recipients_provider_idx").on(t.providerId),
+  ],
+);
+
+/** The only addresses a tracked link can lead to: a click is looked up here, never read from the URL. */
+export const newsletterLinks = pgTable(
+  "newsletter_links",
+  {
+    id: serial("id").primaryKey(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => newsletterCampaigns.id, { onDelete: "cascade" }),
+    url: varchar("url", { length: 600 }).notNull(),
+    clicks: integer("clicks").notNull().default(0),
+  },
+  (t) => [uniqueIndex("newsletter_links_uq").on(t.campaignId, t.url)],
+);
+
+/** Addresses that bounced or complained. No newsletter goes there again until staff remove the row. */
+export const emailSuppressions = pgTable("email_suppressions", {
+  email: varchar("email", { length: 254 }).primaryKey(), // lower case
+  reason: varchar("reason", { length: 12 }).$type<"bounce" | "complaint" | "manual">().notNull(),
+  detail: varchar("detail", { length: 300 }),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const newsletterAutomations = pgTable("newsletter_automations", {
+  key: varchar("key", { length: 30 }).primaryKey(),
+  name: varchar("name", { length: 80 }).notNull(),
+  description: varchar("description", { length: 240 }).notNull(),
+  trigger: varchar("trigger", { length: 12 }).$type<"signup" | "weekly" | "monthly" | "moment" | "new_content">().notNull(),
+  config: jsonb("config").$type<{ weekday?: number; day?: number; hour?: number; events?: string[] }>().notNull().default(sql`'{}'::jsonb`),
+  subject: varchar("subject", { length: 150 }).notNull(),
+  preheader: varchar("preheader", { length: 200 }).notNull().default(""),
+  blocks: jsonb("blocks").$type<import("@/lib/newsletter-blocks").Block[]>().notNull(),
+  audience: jsonb("audience").$type<string[]>().notNull(),
+  status: varchar("status", { length: 8 }).$type<"off" | "active" | "paused">().notNull().default("off"),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastRunNote: varchar("last_run_note", { length: 200 }),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

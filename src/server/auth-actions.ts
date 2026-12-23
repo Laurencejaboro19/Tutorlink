@@ -16,6 +16,7 @@ import { syncVerification } from "@/server/access";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema, safeRedirectPath } from "@/lib/validation";
 import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
+import { setNewsletterConsent } from "@/server/newsletter";
 import { onReferredUserVerified } from "@/server/referrals";
 import { assertFeature } from "@/lib/features";
 
@@ -71,6 +72,7 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
           signupIp: ip,
         });
       }
+      if (formData.get("newsletter") === "on") await setNewsletterConsent(u.id, true, "signup", tx);
       await audit({ actorId: u.id, action: "auth.register", targetType: "user", targetId: u.id, ip }, tx);
       return u;
     });

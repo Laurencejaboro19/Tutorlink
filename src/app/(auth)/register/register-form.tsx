@@ -41,6 +41,7 @@ export function RegisterForm({ refCode }: { refCode: string }) {
         }
       />
       <FieldError name="accept" />
+      <Checkbox name="newsletter" label="Email me learning news and opportunities (optional)" />
     </ActionForm>
   );
 }

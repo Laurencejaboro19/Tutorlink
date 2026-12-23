@@ -4,6 +4,7 @@ import { ActionForm, FieldError } from "@/components/action-form";
 import { LocationPicker } from "@/components/location-picker";
 import { Card, CardHeader, Field, Input } from "@/components/ui";
 import { PushToggle } from "@/components/push-toggle";
+import { newsletterChoiceAction } from "@/server/newsletter-actions";
 import { CATEGORIES, type CategoryKey } from "@/lib/notification-prefs";
 import { changePasswordAction, deleteAccountAction } from "@/server/auth-actions";
 import { updateContactAction, updateEmailPrefsAction } from "@/server/account-actions";
@@ -16,6 +17,7 @@ export function AccountForms({
   emailPrefs,
   pushPrefs,
   push,
+  newsletter,
   emailConfigured,
 }: {
   states: { id: number; name: string }[];
@@ -24,6 +26,7 @@ export function AccountForms({
   emailPrefs: Record<CategoryKey, boolean>;
   pushPrefs: Record<CategoryKey, boolean>;
   push: { publicKey: string; devices: number };
+  newsletter: boolean;
   emailConfigured: boolean;
 }) {
   return (
@@ -45,6 +48,15 @@ export function AccountForms({
         <CardHeader title="Location" description={locationText ? `Currently: ${locationText}` : "Not set"} />
         <ActionForm action={setLocationAction} className="px-5 pb-5" submitLabel="Update location" successMessage="Location updated.">
           <LocationPicker states={states} initial={user} />
+        </ActionForm>
+      </Card>
+      <Card id="newsletter">
+        <CardHeader title="Newsletter" description="Learning news, events and opportunities by email. Account, booking and payment messages are separate and always arrive." />
+        <ActionForm action={newsletterChoiceAction} submitLabel="Save" className="space-y-4 px-5 pb-5">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-ink-900">
+            <input type="checkbox" name="newsletter" defaultChecked={newsletter} className="h-5 w-5 accent-brand-600" />
+            Send me the newsletter
+          </label>
         </ActionForm>
       </Card>
       <Card id="notifications">

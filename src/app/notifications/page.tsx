@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { AppHeader, SiteFooter } from "@/components/shell";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { MomentCard } from "@/components/moment";
 import { requireUser } from "@/lib/auth";
 
 export const metadata = { title: "Notifications" };
@@ -17,6 +18,7 @@ export default async function NotificationsPage() {
     <>
       <AppHeader user={user} />
       <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
+        <MomentCard />
         <PageHeader title="Notifications" description="Bookings, payments, challenge results, rewards and account updates." />
         {rows.length === 0 ? (
           <EmptyState title="Nothing yet" description="When something happens on your account, you will see it here." />

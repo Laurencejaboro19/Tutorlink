@@ -5,6 +5,9 @@ import { lgas, tutorProfiles } from "@/db/schema";
 import { buttonClass } from "@/components/ui";
 import { listStates, listSubjects } from "@/server/reference";
 import { catalogueTree, type CategoryNode, type CourseRow } from "@/server/catalogue";
+import { MomentGreeting } from "@/components/moment";
+import { MomentParticles } from "@/components/moment-art";
+import { currentMoments } from "@/server/moments";
 import { HomeSearch } from "./home-search";
 
 function courseCount(n: CategoryNode): number {
@@ -12,6 +15,7 @@ function courseCount(n: CategoryNode): number {
 }
 
 export default async function HomePage() {
+  const { primary: moment } = await currentMoments();
   const [states, subjectRows, { roots }, [{ n: tutorCount }], [{ n: lgaCount }]] = await Promise.all([
     listStates(),
     listSubjects(),
@@ -26,11 +30,21 @@ export default async function HomePage() {
   const popular = [...flat].sort((a, b) => Number(b.featured) - Number(a.featured) || b.tutors - a.tutors || b.bookings - a.bookings).slice(0, 12);
   return (
     <>
-      <section className="relative overflow-hidden border-b border-ink-100 bg-gradient-to-b from-brand-50/70 to-canvas">
+      <section className={`relative overflow-hidden border-b border-ink-100 ${moment ? "tl-moment-wash" : "bg-gradient-to-b from-brand-50/70 to-canvas"}`}>
+        {moment?.heroUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={moment.heroUrl} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 dark:opacity-15" />
+        )}
         <div className="tl-blob -left-24 -top-24 h-72 w-72 bg-brand-300" aria-hidden="true" />
         <div className="tl-blob -right-20 top-32 h-64 w-64 bg-teal-300 [animation-delay:-6s]" aria-hidden="true" />
+        {moment && <MomentParticles kind={moment.animation} />}
         <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
+            {moment && (
+              <div className="mb-6">
+                <MomentGreeting m={moment} height={80} />
+              </div>
+            )}
             <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-teal-700 shadow-[var(--shadow-card)]">
               <span className="h-2 w-2 rounded-full bg-teal-500" aria-hidden="true" /> Built for Nigeria · {lgaCount} LGAs covered
             </p>
@@ -134,7 +148,7 @@ export default async function HomePage() {
               {tutorCount > 0 ? `Join ${tutorCount} listed tutors.` : "Be among the first tutors listed."} Publish packages, set your service areas, get paid after each verified session. Free to start — Premium and Premium+ lower your commission to 20% and 10%.
             </p>
           </div>
-          <div className="mt-6 flex gap-3 lg:mt-0">
+          <div className="mt-6 flex flex-wrap gap-3 lg:mt-0">
             <Link href="/register?as=tutor" className={buttonClass("secondary", "lg")}>
               Become a tutor
             </Link>

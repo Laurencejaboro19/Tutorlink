@@ -35,6 +35,11 @@ function apply(pref: ThemePref, animate: boolean) {
   if (meta) meta.setAttribute("content", dark ? "#0b1322" : "#024ea2");
 }
 
+/** Error pages are built in the browser, where the script in the page head never ran. */
+export function ensureTheme() {
+  if (!document.documentElement.hasAttribute("data-theme-pref")) apply(readPref(), false);
+}
+
 function store(pref: ThemePref) {
   try {
     if (pref === "system") localStorage.removeItem(KEY);

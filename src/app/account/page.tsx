@@ -3,6 +3,7 @@ import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { emailProviderConfigured } from "@/lib/email";
 import { effectivePrefs, effectivePushPrefs } from "@/lib/notification-prefs";
+import { newsletterConsent } from "@/server/newsletter";
 import { deviceCount, vapidKeys } from "@/server/push";
 import { listStates, locationLabel } from "@/server/reference";
 import { AvatarForms } from "@/components/photo-forms";
@@ -13,7 +14,7 @@ export const metadata = { title: "Account settings" };
 
 export default async function AccountPage() {
   const user = await requireUser({ allowIncompleteOnboarding: true });
-  const [states, loc, keys, devices] = await Promise.all([listStates(), locationLabel(user), vapidKeys(), deviceCount(user.id)]);
+  const [states, loc, keys, devices, news] = await Promise.all([listStates(), locationLabel(user), vapidKeys(), deviceCount(user.id), newsletterConsent(user.id)]);
   return (
     <>
       <AppHeader user={user} />
@@ -48,6 +49,7 @@ export default async function AccountPage() {
             emailPrefs={effectivePrefs(user)}
             pushPrefs={effectivePushPrefs(user)}
             push={{ publicKey: keys.publicKey, devices }}
+            newsletter={!!news}
             emailConfigured={emailProviderConfigured()}
           />
         </div>

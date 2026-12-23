@@ -9,6 +9,11 @@ import "./env";
 import { afterAll, beforeAll } from "vitest";
 
 const NON_REFERENCE_TABLES = [
+  "newsletter_links",
+  "newsletter_recipients",
+  "newsletter_campaigns",
+  "newsletter_subscriptions",
+  "email_suppressions",
   "activity_events",
   "activity_days",
   "streak_protection_entries",
@@ -86,8 +91,8 @@ export async function prepareDatabase() {
   await migrate(db, { migrationsFolder: "./drizzle" });
   const { applyRowSecurity } = await import("@/db/row-security");
   await applyRowSecurity(pool);
-  const { rows } = await pool.query("select (select count(*) from subscription_plans)::int as plans, (select count(*) from states)::int as states, (select count(*) from subjects)::int as subjects");
-  if (Number(rows[0].plans) < 3 || Number(rows[0].states) < 30 || Number(rows[0].subjects) < 1) {
+  const { rows } = await pool.query("select (select count(*) from subscription_plans)::int as plans, (select count(*) from states)::int as states, (select count(*) from subjects)::int as subjects, (select count(*) from theme_events)::int as events");
+  if (Number(rows[0].plans) < 3 || Number(rows[0].states) < 30 || Number(rows[0].subjects) < 1 || Number(rows[0].events) < 1) {
     const { seedReferenceData } = await import("@/db/seed");
     await seedReferenceData();
   }

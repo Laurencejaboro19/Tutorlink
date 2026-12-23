@@ -111,7 +111,7 @@ export function BadgeGrid({ badges }: { badges: { id: string; title: string; ico
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {badges.map((b) => (
         <li key={b.id} className={cn("flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border p-4 text-center", b.achievedAt ? "border-ink-200" : "border-dashed border-ink-200")}>
-          <BadgeArt icon={b.icon} tone={b.tone} locked={!b.achievedAt} />
+          <BadgeArt icon={b.icon} tone={b.tone} locked={!b.achievedAt} className={b.achievedAt ? "tl-badge-earned" : undefined} />
           <span className={cn("text-sm font-semibold", b.achievedAt ? "text-ink-900" : "text-ink-500")}>{b.title}</span>
           <span className="text-xs text-ink-500">{b.note}</span>
         </li>

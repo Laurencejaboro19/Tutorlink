@@ -92,6 +92,13 @@
       "when": 1798020854085,
       "tag": "0012_tutorlink_365_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798022563940,
+      "tag": "0013_moments_newsletters",
+      "breakpoints": true
     }
   ]
 }

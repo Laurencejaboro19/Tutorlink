@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { ensureTheme } from "./theme";
 
 const depth = (p: string) => p.split("/").filter(Boolean).length;
 const area = (p: string) => p.split("/")[1] ?? "";
@@ -15,6 +16,8 @@ const area = (p: string) => p.split("/")[1] ?? "";
 export function AppRuntime() {
   const path = usePathname();
   const last = useRef<string | null>(null);
+
+  useLayoutEffect(ensureTheme, []);
 
   useLayoutEffect(() => {
     const from = last.current;

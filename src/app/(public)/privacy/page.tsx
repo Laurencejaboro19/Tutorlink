@@ -17,6 +17,7 @@ export default function PrivacyPage() {
         <li>Activity data: challenge attempts, game scores, learning days, streaks, credits, reviews, notifications, security logs (IP address, user agent).</li>
         <li>Learning choices: your level, interests, reminder times and nickname. Leaderboards and achievement pages show a name or nickname, badges and streaks only. Learners under 18 always appear under a nickname.</li>
         <li>If you turn on push notifications: an address from your browser’s own push service for that device. Turning them off deletes it.</li>
+        <li>If you say yes to our newsletter: that choice, and whether a newsletter was opened or a link in it was tapped, so we can see what is useful. You can unsubscribe with one tap in every newsletter or in your account.</li>
       </ul>
       <h2>Why we use it</h2>
       <ul>

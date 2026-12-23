@@ -35,6 +35,10 @@ export const settingDefaults = {
   "referral.credit_expiry_days": 180,
 
   // Credits
+  "newsletter.require_opt_in": true, // only people who said yes get promotional email
+  "newsletter.require_approval": true, // staff other than the Super Admin need someone else's approval
+  "newsletter.daily_cap": 300, // newsletters sent in any 24 hours
+  "newsletter.per_run": 40, // newsletters sent every 15 minutes
   "credits.max_redeem_pct_of_booking": 50, // credits can cover at most this % of a booking
 
   // Challenges

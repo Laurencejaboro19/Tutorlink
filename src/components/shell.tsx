@@ -8,6 +8,9 @@ import { APP_NAME, homeHref } from "@/lib/brand";
 import { maintenanceState } from "@/lib/features";
 import { effectivePermissions, type Permission } from "@/lib/permissions";
 import { logoutAction } from "@/server/auth-actions";
+import { currentMoments } from "@/server/moments";
+import { MomentLines } from "./moment";
+import { Motif } from "./moment-art";
 import { MobileNav, NavLink } from "./nav-client";
 import { ThemeSelector, ThemeSync, type ThemePref } from "./theme";
 import { Avatar, HomeLogo, buttonClass } from "./ui";
@@ -58,6 +61,8 @@ export const adminNav: NavItem[] = [
   { href: "/admin/premium", label: "Premium access", perm: "premium.grant" },
   { href: "/admin/courses", label: "Courses & disciplines", perm: "courses.manage" },
   { href: "/admin/365", label: "TutorLink 365", perm: "engagement.manage" },
+  { href: "/admin/moments", label: "Moments & themes", perm: "moments.manage" },
+  { href: "/admin/newsletters", label: "Newsletters", perm: "newsletter.view" },
   { href: "/admin/challenges", label: "Challenges", perm: ["content.moderate", "challenges.manage"] },
   { href: "/admin/referrals", label: "Referrals & credits", perm: ["content.moderate", "credits.adjust"] },
   { href: "/admin/rewards", label: "Rewards", perm: "finance.rewards" },
@@ -85,7 +90,7 @@ async function unreadCount(userId: string) {
 }
 
 export async function AppHeader({ user }: { user: CurrentUser | null }) {
-  const [unread, maint] = await Promise.all([user ? unreadCount(user.id) : Promise.resolve(0), maintenanceState()]);
+  const [unread, maint, { primary: moment }] = await Promise.all([user ? unreadCount(user.id) : Promise.resolve(0), maintenanceState(), currentMoments()]);
   const workspaces = user
     ? [
         ...(user.isStudent ? [{ href: "/dashboard", label: "Student" }] : []),
@@ -101,9 +106,13 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
         {maint.message || `${APP_NAME} is undergoing maintenance. Browsing works; bookings, payments and sign-ups are paused for a short while.`}
       </div>
     )}
+    <MomentLines />
     <header className="sticky top-0 z-40 border-b border-ink-100 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <HomeLogo href={homeHref(user)} size={34} />
+        <span className="relative inline-flex">
+          <HomeLogo href={homeHref(user)} size={34} />
+          {moment && <Motif name={moment.motif} size={22} className="pointer-events-none absolute -top-2 left-8 rotate-12" />}
+        </span>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
           <NavLink href="/tutors">Find tutors</NavLink>
           <NavLink href="/courses">Courses</NavLink>
@@ -119,7 +128,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
                   <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                   <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                 </svg>
-                {unread > 0 && <span className="absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-bold text-white">{unread > 9 ? "9+" : unread}</span>}
+                {unread > 0 && <span className="tl-bell-count absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-bold text-white">{unread > 9 ? "9+" : unread}</span>}
               </Link>
               <div className="hidden items-center gap-2 md:flex">
                 {workspaces.length > 1 &&

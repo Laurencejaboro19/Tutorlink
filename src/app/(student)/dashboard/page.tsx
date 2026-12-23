@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/components/ui";
+import { MomentCard } from "@/components/moment";
 import { Celebration } from "@/components/celebration";
 import { Streak365Card } from "@/components/streak";
 import { VerificationCards } from "@/components/verification";
@@ -29,6 +30,7 @@ export default async function StudentDashboardPage() {
   return (
     <>
       {party && <Celebration title={party.title} days={party.days} credits={Number(party.rewardNgn)} tokens={party.tokens} icon={party.icon} tone={party.tone} />}
+      <MomentCard />
       <PageHeader
         title={`${greeting}, ${first}`}
         description="Your sessions, credits and quick links."

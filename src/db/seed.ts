@@ -6,8 +6,10 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "./index";
+import { AUTOMATIONS } from "../data/newsletters";
+import { seedMoments } from "../server/moments-seed";
 import { bankRows } from "../data/question-bank";
-import { cities, courseCategories, educationLevels, exams, lgas, questionBank, states, subjects, subscriptionPlans } from "./schema";
+import { cities, courseCategories, educationLevels, exams, lgas, newsletterAutomations, questionBank, states, subjects, subscriptionPlans } from "./schema";
 import { categoriesSeed, coursesSeed, educationLevelsSeed } from "./seed-data/catalogue";
 import lgaData from "./seed-data/nigeria-lgas.json";
 import { curatedCities, examsSeed, subjectsSeed } from "./seed-data/nigeria-cities";
@@ -15,6 +17,9 @@ import { curatedCities, examsSeed, subjectsSeed } from "./seed-data/nigeria-citi
 export async function seedReferenceData() {
   // Starter questions for the daily challenge. Staff edits are kept: existing keys are not touched.
   await db.insert(questionBank).values(bankRows()).onConflictDoNothing({ target: questionBank.key });
+
+  await seedMoments();
+  await db.insert(newsletterAutomations).values(AUTOMATIONS).onConflictDoNothing({ target: newsletterAutomations.key });
 
   // States + LGAs
   for (const s of lgaData as { name: string; code: string; lgas: string[] }[]) {

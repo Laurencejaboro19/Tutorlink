@@ -61,6 +61,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Pictures inside newsletters are loaded by other sites' mail pages.
+        source: "/media/(.*)",
+        headers: [{ key: "Cross-Origin-Resource-Policy", value: "cross-origin" }],
+      },
+      {
         // Private areas and API responses must never be cached by shared proxies.
         source: "/(api|admin|account|dashboard|tutor|guardian|messages|support|verify|receipts|notifications)(.*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],

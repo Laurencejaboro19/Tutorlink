@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, StarRating, buttonClass } from "@/components/ui";
+import { MomentCard } from "@/components/moment";
 import { VerificationCards } from "@/components/verification";
 import { requireTutor } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
@@ -34,6 +35,7 @@ export default async function TutorDashboardPage() {
 
   return (
     <>
+      <MomentCard />
       <PageHeader
         title={`Welcome back, ${first}`}
         description={profile?.isListed ? "Your profile is live in search." : "Finish the checklist to get listed and start receiving bookings."}

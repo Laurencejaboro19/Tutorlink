@@ -4,6 +4,8 @@ import { expireHolds } from "@/server/bookings";
 import { buildDailyChallenges } from "@/server/daily-challenge";
 import { flushEmailQueue } from "@/server/email-queue";
 import { autoProtectStreaks } from "@/server/engagement";
+import { flushNewsletters, startDueCampaigns } from "@/server/newsletter";
+import { runAutomations } from "@/server/newsletter-automations";
 import { flushPushQueue } from "@/server/push";
 import { sendStreakReminders } from "@/server/reminders";
 
@@ -27,6 +29,9 @@ export async function GET(req: Request) {
       ["reminders", () => sendStreakReminders(now)],
       ["push", () => flushPushQueue()],
       ["emails", () => flushEmailQueue({ limit: 40 })],
+      ["automations", () => runAutomations(now)],
+      ["campaigns", () => startDueCampaigns(now)],
+      ["newsletters", () => flushNewsletters({ now })],
     ];
     for (const [key, fn] of steps) {
       try {
