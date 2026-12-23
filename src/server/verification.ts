@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes, randomInt } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { db } from "@/db";
-import { documents, learnerGuardians, learners, tutorProfiles, users, verificationRequests } from "@/db/schema";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { db, type Tx } from "@/db";
+import { auditLogs, documents, learnerGuardians, learners, tutorProfiles, users, verificationRequests } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { safeEqual } from "@/lib/auth";
 import { deleteDocument } from "@/lib/blob";
@@ -14,8 +14,10 @@ import { getSetting } from "@/lib/settings";
 import { missingFor, roleRequirements, syncVerification, type VerifyRole } from "@/server/access";
 import { requirePermission, type AdminActor } from "@/server/admin";
 import { discardDocument, markDocumentDeleted, uploadDocument } from "@/server/documents";
-import { activeIdentityProvider } from "@/server/identity-provider";
+import { automaticChecks, type AutoChecks } from "@/server/identity-checks";
 import { assessLiveness, type LivenessEvidence } from "@/server/liveness";
+import * as rekognition from "@/server/providers/rekognition";
+import { ServiceError } from "@/server/services";
 import { approveIfComplete } from "@/server/verification-admin";
 import { ADULT_AGE, ageOn, assertGuardianOf } from "@/server/learners";
 
@@ -102,6 +104,19 @@ export async function identityStatusFor(userId: string) {
   return { status, request: row };
 }
 
+/** The one "step" of a check that AWS runs in the browser instead of our own movements. */
+const PROVIDER_STEP = "provider_camera";
+
+/** A certified camera check, when one is switched on. After two failures today, or when it is down, our own camera step and a reviewer take over. */
+async function providerCamera(userId: string, nonce: string) {
+  if ((await automaticChecks())?.liveness !== "aws") return null;
+  if ((await db.$count(auditLogs, and(eq(auditLogs.actorId, userId), eq(auditLogs.action, "verification.camera_failed"), gt(auditLogs.createdAt, new Date(Date.now() - 86_400_000))))) >= 2) return null;
+  return rekognition.createSession(nonce).catch((e) => {
+    if (e instanceof ServiceError) return null;
+    throw e;
+  });
+}
+
 export async function startIdentityCheck(user: { id: string; isTutor: boolean; isGuardian: boolean }, roleContext: RoleContext) {
   if (roleContext === "tutor" && !user.isTutor) throw new DomainError("Only tutors can verify as a tutor.");
   if (roleContext === "guardian" && !user.isGuardian) throw new DomainError("Add a learner first to verify as a guardian.");
@@ -119,7 +134,8 @@ export async function startIdentityCheck(user: { id: string; isTutor: boolean; i
 
   const nonce = randomBytes(24).toString("base64url");
   // No camera step, and so no biometric data, unless this role's rules ask for it.
-  const steps = needsCamera ? issueChallengeSteps() : [];
+  const camera = needsCamera ? await providerCamera(user.id, nonce) : null;
+  const steps = camera ? [PROVIDER_STEP] : needsCamera ? issueChallengeSteps() : [];
   const now = new Date();
   return db.transaction(async (tx) => {
     const [draft] = await tx
@@ -129,16 +145,16 @@ export async function startIdentityCheck(user: { id: string; isTutor: boolean; i
       .limit(1);
     let id = draft?.id;
     if (id) {
-      await tx.update(verificationRequests).set({ roleContext, challengeNonce: nonce, challengeSteps: steps, challengeIssuedAt: now, updatedAt: now }).where(eq(verificationRequests.id, id));
+      await tx.update(verificationRequests).set({ roleContext, challengeNonce: nonce, challengeSteps: steps, challengeIssuedAt: now, providerRef: camera?.sessionId ?? null, updatedAt: now }).where(eq(verificationRequests.id, id));
     } else {
       const [row] = await tx
         .insert(verificationRequests)
-        .values({ userId: user.id, kind: "identity", roleContext, status: "pending", challengeNonce: nonce, challengeSteps: steps, challengeIssuedAt: now })
+        .values({ userId: user.id, kind: "identity", roleContext, status: "pending", challengeNonce: nonce, challengeSteps: steps, challengeIssuedAt: now, providerRef: camera?.sessionId ?? null })
         .returning({ id: verificationRequests.id });
       id = row.id;
     }
     await audit({ actorId: user.id, action: "verification.started", targetType: "verification", targetId: id, after: { roleContext } }, tx);
-    return { id, nonce, steps };
+    return { id, nonce, steps, camera };
   });
 }
 
@@ -169,11 +185,15 @@ export async function submitIdentityCheck(
   if (!req || req.kind !== "identity" || req.submittedAt) throw new DomainError("That check has expired. Start again.", "stale");
   if (!req.challengeNonce || !safeEqual(req.challengeNonce, input.nonce)) throw new DomainError("That check has expired. Start again.", "stale");
   if (!req.challengeIssuedAt || Date.now() - req.challengeIssuedAt.getTime() > CHALLENGE_TTL_MS) throw new DomainError("That check took too long. Start again for a new set of movements.", "stale");
-  const steps = req.challengeSteps ?? [];
+  const viaProvider = req.challengeSteps?.[0] === PROVIDER_STEP;
+  const steps = viaProvider ? [] : (req.challengeSteps ?? []);
   if (input.frames.length !== steps.length) throw new DomainError("Some camera frames are missing. Start the camera step again.");
   const checks = parseCaptureChecks(input.captureChecks, steps.length);
   const evidence: LivenessEvidence | null = steps.length ? assessLiveness(input.liveness, steps, req.challengeIssuedAt) : null;
   const numberHash = keyedHash(`id-number:${input.documentType}`, number);
+
+  const auto = await automaticChecks();
+  const live = viaProvider ? await providerCameraResult(userId, req.providerRef) : null;
 
   const uploaded: string[] = [];
   try {
@@ -185,9 +205,13 @@ export async function submitIdentityCheck(
       uploaded.push(m.id);
       frameIds.push(m.id);
     }
+    if (live) {
+      const m = await uploadDocument({ ownerId: userId, kind: "verification_frame", file: new File([new Uint8Array(live.picture)], "camera.jpg", { type: "image/jpeg" }) });
+      uploaded.push(m.id);
+      frameIds.push(m.id);
+    }
     if (evidence) await refuseReusedFrames(frameIds);
-    const provider = activeIdentityProvider();
-    const outcome = await provider.submit({ requestId: req.id, userId, documentType: input.documentType, documentNumber: number, steps });
+    const provider = auto?.identity ?? auto?.liveness ?? "manual";
     await db.transaction(async (tx) => {
       const now = new Date();
       const [locked] = await tx.select().from(verificationRequests).where(eq(verificationRequests.id, req.id)).for("update");
@@ -195,7 +219,9 @@ export async function submitIdentityCheck(
       await tx
         .update(verificationRequests)
         .set({
-          status: outcome.status,
+          status: auto ? "processing" : "under_review",
+          checkAttempts: 0,
+          checkDueAt: auto ? now : null,
           documentType: input.documentType,
           documentNumberEnc: encryptSecret(number),
           documentNumberLast4: number.slice(-4),
@@ -204,14 +230,14 @@ export async function submitIdentityCheck(
           frameDocIds: frameIds,
           captureChecks: checks,
           challengeNonce: null,
-          provider: provider.name,
-          providerRef: outcome.providerRef ?? null,
-          providerResult: outcome.result ?? null,
+          provider,
+          providerRef: viaProvider ? req.providerRef : null,
+          providerResult: live ? ({ live: live.check, problems: [], at: now.toISOString() } satisfies AutoChecks) : null,
           reviewNote: null,
-          livenessStatus: evidence ? "captured" : "not_run",
-          livenessMethod: evidence ? (evidence.engine === "mediapipe" ? "mediapipe_active" : "manual_frames") : null,
+          livenessStatus: evidence || live ? "captured" : "not_run",
+          livenessMethod: live ? "aws_rekognition" : evidence ? (evidence.engine === "mediapipe" ? "mediapipe_active" : "manual_frames") : null,
           livenessEvidence: evidence,
-          consentVersion: IDENTITY_CONSENT_VERSION,
+          consentVersion: consentVersion(auto),
           consentAt: now,
           submittedAt: now,
           updatedAt: now,
@@ -223,13 +249,46 @@ export async function submitIdentityCheck(
           .set({ identityStatus: "pending", identityDocumentType: input.documentType, identityReviewNote: null, updatedAt: now })
           .where(and(eq(tutorProfiles.userId, userId), sql`${tutorProfiles.identityStatus} <> 'verified'`));
       }
-      await audit({ actorId: userId, action: "verification.submitted", targetType: "verification", targetId: req.id, after: { documentType: input.documentType, frames: frameIds.length, provider: provider.name, consentVersion: IDENTITY_CONSENT_VERSION } }, tx);
+      await audit({ actorId: userId, action: "verification.submitted", targetType: "verification", targetId: req.id, after: { documentType: input.documentType, frames: frameIds.length, provider, consentVersion: consentVersion(auto) } }, tx);
       await syncVerification(tx, userId, { actorId: userId });
     });
+    return { checking: !!auto, id: req.id };
   } catch (e) {
     for (const id of uploaded) await discardDocument(id).catch(() => {});
     throw e;
   }
+}
+
+/** Names the outside services the person agreed to, so the record shows what they were told. */
+export const consentVersion = (auto: { identity: string | null; liveness: string | null } | null) => [IDENTITY_CONSENT_VERSION, ...new Set([auto?.identity, auto?.liveness].filter(Boolean))].join("+").slice(0, 20);
+
+async function providerCameraResult(userId: string, sessionId: string | null) {
+  if (!sessionId) throw new DomainError("That check has expired. Start again.", "stale");
+  const min = await getSetting("identity.liveness_min");
+  let r: Awaited<ReturnType<typeof rekognition.sessionResult>>;
+  try {
+    r = await rekognition.sessionResult(sessionId);
+  } catch (e) {
+    if (e instanceof ServiceError) throw new DomainError("We could not read the camera check. Start the camera step again.", "liveness_provider");
+    throw e;
+  }
+  if (!r.finished || !r.picture) throw new DomainError("The camera check did not finish. Start it again.", "liveness_provider");
+  if ((r.score ?? 0) < min) {
+    await audit({ actorId: userId, action: "verification.camera_failed", targetType: "user", targetId: userId, after: { score: r.score } });
+    throw new DomainError("The camera check could not confirm a live person. Try again in brighter, even light, with your face inside the shape.", "liveness_failed");
+  }
+  return { picture: r.picture, check: { by: "AWS Rekognition", passed: true, score: r.score } };
+}
+
+/** Every automatic check passed: the identity and camera steps are accepted. Final approval still belongs to staff. */
+export async function recordIdentityPass(tx: Tx, row: typeof verificationRequests.$inferSelect) {
+  const now = new Date();
+  const days = await getSetting("verification.valid_days");
+  await tx.update(verificationRequests).set({ status: "verified", livenessStatus: "passed", faceMatchStatus: "provider_match", decidedAt: now, expiresAt: new Date(now.getTime() + days * 86_400_000), reviewNote: null, updatedAt: now }).where(eq(verificationRequests.id, row.id));
+  if (row.roleContext === "tutor") await tx.update(tutorProfiles).set({ identityStatus: "verified", identityReviewNote: null, updatedAt: now }).where(eq(tutorProfiles.userId, row.userId));
+  await notify({ userId: row.userId, type: "verification.decided", title: "Your identity check passed", body: "Thank you. Our team does the final approval once your other steps are done.", href: "/verify", dedupeKey: `verification:${row.id}:auto` }, tx);
+  await audit({ actorId: null, action: "verification.auto_accepted", targetType: "verification", targetId: row.id, after: { status: "verified" } }, tx);
+  await syncVerification(tx, row.userId, { actorId: null });
 }
 
 /** A camera picture that was ever uploaded before is a replay, whoever it belongs to. */

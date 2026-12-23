@@ -39,10 +39,10 @@ export function flutterwaveMode(): "test" | "live" {
   return (process.env.FLUTTERWAVE_MODE === "live" ? "live" : "test") as "test" | "live";
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, send: typeof fetch = fetch): Promise<T> {
   const key = process.env.FLUTTERWAVE_SECRET_KEY;
   if (!key) throw new FlutterwaveError("Payments are not configured on this deployment (FLUTTERWAVE_SECRET_KEY missing).");
-  const res = await fetch(BASE + path, {
+  const res = await send(BASE + path, {
     ...init,
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json", ...(init.headers ?? {}) },
     cache: "no-store",
@@ -116,8 +116,31 @@ export async function listBanks(): Promise<{ code: string; name: string }[]> {
   return res.data;
 }
 
+/** The name the bank holds for an account number. A read; it moves nothing. */
+export async function resolveAccount(bankCode: string, accountNumber: string): Promise<string> {
+  const res = await call<{ data: { account_name?: string } }>("/accounts/resolve", { method: "POST", body: JSON.stringify({ account_number: accountNumber, account_bank: bankCode }) });
+  return res.data.account_name?.trim() ?? "";
+}
+
+/** What can be paid out from right now. */
+export async function ngnBalance(): Promise<string> {
+  const res = await call<{ data: { available_balance: number } }>("/balances/NGN");
+  return Number(res.data.available_balance).toFixed(2);
+}
+
 export function payoutsEnabled() {
   return process.env.PAYOUTS_ENABLED === "true";
+}
+
+/**
+ * Flutterwave only takes transfers from server addresses on its allow list, and this hosting has
+ * no fixed address. PAYOUTS_PROXY_URL is a proxy with one; only transfers go through it.
+ */
+async function transferCall<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const proxy = process.env.PAYOUTS_PROXY_URL?.trim();
+  if (!proxy) return call<T>(path, init);
+  const { fetch: viaProxy, ProxyAgent } = await import("undici");
+  return call<T>(path, init, ((url: string, i: RequestInit) => viaProxy(url, { ...(i as object), dispatcher: new ProxyAgent(proxy) })) as unknown as typeof fetch);
 }
 
 /**
@@ -126,7 +149,7 @@ export function payoutsEnabled() {
  */
 export async function initiateTransfer(input: { bankCode: string; accountNumber: string; amount: string; narration: string; reference: string; beneficiaryName: string }) {
   if (!payoutsEnabled()) throw new FlutterwaveError("Payouts are disabled on this deployment (PAYOUTS_ENABLED is not true).");
-  const res = await call<{ data: { id: number; status: string; reference: string } }>("/transfers", {
+  const res = await transferCall<{ data: { id: number; status: string; reference: string } }>("/transfers", {
     method: "POST",
     body: JSON.stringify({
       account_bank: input.bankCode,
@@ -162,6 +185,12 @@ export type ProviderTransfer = {
 export async function fetchTransfer(id: string | number): Promise<ProviderTransfer> {
   const res = await call<{ data: ProviderTransfer }>(`/transfers/${encodeURIComponent(String(id))}`);
   return res.data;
+}
+
+/** Find a transfer we asked for by our own reference, for when the answer to the request never came. */
+export async function findTransfer(reference: string): Promise<ProviderTransfer | null> {
+  const res = await call<{ data: ProviderTransfer[] }>(`/transfers?reference=${encodeURIComponent(reference)}`);
+  return (Array.isArray(res.data) ? res.data : []).find((t) => t.reference === reference) ?? null;
 }
 
 export function webhookHashValid(headerValue: string | null) {

@@ -119,7 +119,7 @@ export async function reinstateRole(actor: AdminActor, userId: string, verifyRol
   });
 }
 
-/** Staff called the number and the right person answered. No SMS provider is connected. */
+/** Staff called the number and the right person answered. The other way is a texted code: see phone-codes.ts. */
 export async function confirmPhone(actor: AdminActor, userId: string) {
   const role = requirePermission(actor, "verification.review");
   notSelf(actor, userId);

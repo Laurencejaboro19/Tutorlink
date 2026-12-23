@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Alert, Badge, EmptyState, PageHeader, Stat } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
-import { identityProviderStatus } from "@/server/identity-provider";
+import { automaticChecks } from "@/server/identity-checks";
 import { closureRequests } from "@/server/learners";
 import { closeLearnerAction } from "@/server/verification-actions";
 import { AdminForm } from "../_components/forms";
@@ -21,12 +21,12 @@ export default async function VerificationQueuePage({ searchParams }: PageProps<
   const filter = (QUEUE_FILTERS as readonly string[]).includes(rawFilter ?? "") ? (rawFilter as (typeof QUEUE_FILTERS)[number]) : "open";
   const kind = str(sp, "kind");
   const { rows, counts } = await verificationQueue(admin, filter, kind);
-  const provider = identityProviderStatus();
+  const auto = await automaticChecks();
   const closures = admin.permissions.has("users.moderate") ? await closureRequests() : [];
   return (
     <>
       <PageHeader title="Verification queue" description="Identity checks, guardianship proof and learner age evidence. Oldest first." />
-      {!provider.automated && (
+      {!auto && (
         <Alert tone="info" className="mb-4" title="Every case here is a human decision">
           No automated identity or liveness provider is connected, so nothing is checked against NIMC or a face-matching service. Compare the camera pictures with the document photo and number yourself, and only approve when you are confident.
         </Alert>

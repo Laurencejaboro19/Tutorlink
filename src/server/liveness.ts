@@ -12,7 +12,7 @@ import type { ChallengeStep } from "@/server/verification";
  * determined attacker could fake the report, and MediaPipe is a landmark detector, not a
  * certified presentation-attack detector. The result is therefore evidence for a human
  * reviewer and never a pass by itself. Certified detection needs an outside provider: see
- * server/identity-provider.ts.
+ * server/identity-checks.ts.
  */
 export type StepEvidence = { step: string; ms: number; auto: boolean };
 export type LivenessEvidence = {

@@ -105,6 +105,17 @@ export const settingDefaults = {
   "verification.frame_retention_days": 30, // camera pictures are deleted this many days after a decision
   "verification.document_retention_days": 365, // identity document files are deleted this many days after a decision
 
+  // Outside services (Admin → Outside services). Each also needs its keys in the deployment settings.
+  "service.sms_on": false, // confirm phone numbers with a code sent by text message
+  "service.identity_on": false, // check a NIN against the national record and match faces
+  "service.liveness_on": false, // certified or automatic live-person check
+  "service.scan_on": false, // virus scan of uploads
+  "sms.daily_cap": 200, // text messages sent in any 24 hours, so a fault or an attack cannot empty the account
+  "identity.liveness_min": 90, // live-person score, out of 100, that counts as a pass
+  "identity.face_min": 90, // face match score, out of 100, that counts as a pass
+  "identity.auto_accept": true, // accept the identity step when every automatic check passes (final approval stays with staff)
+  "scan.max_mb": 10, // biggest file sent to the scanner
+
   // Security
   "security.admin_mfa_required": true, // admins must use two-step sign-in (TOTP) to open the admin area
   "security.step_up_minutes": 15, // how long a two-step confirmation covers sensitive admin actions

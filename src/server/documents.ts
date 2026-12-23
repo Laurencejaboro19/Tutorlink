@@ -20,6 +20,7 @@ import {
 } from "@/lib/document-types";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { INFECTED, scanNow } from "@/server/scanning";
 
 export type DocumentKind = (typeof documents.$inferSelect)["kind"];
 
@@ -35,6 +36,7 @@ export function isImageKind(kind: DocumentKind): kind is (typeof IMAGE_KINDS)[nu
 
 type UploadRules = { types: readonly string[]; typesLabel: string; maxBytes: number; maxLabel: string; rateKey: string; perHour: number; noun: string };
 
+const EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const FRAME_MAX_BYTES = 2 * 1024 * 1024;
 
 function rulesFor(kind: DocumentKind): UploadRules {
@@ -139,6 +141,10 @@ export async function uploadDocument({ ownerId, kind, file }: { ownerId: string;
   if (bytes.length > rules.maxBytes) throw new DomainError(`That file is too large. The limit is ${rules.maxLabel}.`, "document_size");
   if ((isImageKind(kind) || kind === "verification_frame") && !imageBytesMatchType(bytes, contentType)) throw new DomainError(`That file does not look like a ${rules.typesLabel} image. Choose a photo saved in one of those formats.`, "document_type");
 
+  // Pictures of these kinds are proven to be pictures above; everything else is scanned when a scanner is connected.
+  const { status: scanStatus } = isImageKind(kind) || kind === "verification_frame" ? { status: "off" as const } : await scanNow(bytes, EXT[contentType] ?? "bin");
+  if (scanStatus === "infected") throw new DomainError(INFECTED, "document_infected");
+
   const originalName = sanitiseFileName(file.name || rules.noun);
   const checksumSha256 = createHash("sha256").update(bytes).digest("hex");
   const stored = await putDocument({ key: buildStorageKey(originalName), bytes, contentType });
@@ -146,7 +152,7 @@ export async function uploadDocument({ ownerId, kind, file }: { ownerId: string;
   try {
     const [row] = await db
       .insert(documents)
-      .values({ ownerId, kind, storageKey: stored.storageKey, downloadUrl: stored.downloadUrl, originalName, contentType, sizeBytes: bytes.length, checksumSha256 })
+      .values({ ownerId, kind, storageKey: stored.storageKey, downloadUrl: stored.downloadUrl, originalName, contentType, sizeBytes: bytes.length, checksumSha256, scanStatus })
       .returning(metaColumns);
     return row;
   } catch (e) {
@@ -210,6 +216,8 @@ export async function openDocumentForViewer(documentId: string, viewer: Viewer):
   const isOwner = row.ownerId === viewer.id;
   const chatPeer = !isOwner && row.kind === "chat_attachment" && (await isChatParticipantFor(documentId, viewer.id));
   if (!isOwner && !chatPeer && !canReview(viewer)) throw new AuthError("You cannot view this document.");
+
+  if (chatPeer && row.scanStatus === "waiting") throw new DomainError("This file is still being checked for viruses. Try again in a few minutes.", "document_scanning");
 
   const fetched = await getDocument(row.storageKey, row.downloadUrl);
   if (!isOwner && !chatPeer) {

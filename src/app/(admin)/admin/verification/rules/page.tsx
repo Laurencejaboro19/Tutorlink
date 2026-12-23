@@ -1,7 +1,8 @@
 import { Alert, Badge, Card, CardHeader, Checkbox, PageHeader, Select } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { COMPONENT_LABELS, COMPONENTS, FEATURE_KEYS, FEATURES, ROLE_LABELS, VERIFY_ROLES, featureRules, roleRequirements } from "@/server/access";
-import { IDENTITY_PROVIDERS, identityProviderStatus } from "@/server/identity-provider";
+import { IDENTITY_PROVIDERS } from "@/lib/liveness-options";
+import { automaticChecks } from "@/server/identity-checks";
 import { setFeatureRuleAction, setRoleRequirementsAction } from "@/server/verification-actions";
 import { AdminForm } from "../../_components/forms";
 
@@ -13,7 +14,8 @@ const REQUIREMENT = { none: "No verification", actor: "The person acting is veri
 export default async function VerificationRulesPage() {
   await requireAdmin("verification.configure");
   const [rules, required] = await Promise.all([featureRules(), roleRequirements()]);
-  const provider = identityProviderStatus();
+  const auto = await automaticChecks();
+  const inUse = (key: string) => key === "mediapipe" || (key === "aws" ? auto?.liveness === "aws" : key === "smileid" && (auto?.identity === "dojah" || auto?.liveness === "dojah"));
   return (
     <>
       <PageHeader title="Verification rules" description="Which checks each role needs, and which features need them. Changes apply to the website, the app and direct requests alike." />
@@ -70,15 +72,15 @@ export default async function VerificationRulesPage() {
       <p className="mt-2 text-xs text-ink-500">Verification is separate from plans. A verified tutor still gets only what their Free, Premium or Premium+ plan includes.</p>
 
       <h2 className="mb-3 mt-8 text-lg font-semibold text-ink-900">Outside verification services</h2>
-      <Alert tone="info" title={provider.automated ? `Connected: ${provider.active}` : "None connected. Every decision is made by a person."} className="mb-3">
-        The camera step uses a face tracker and random movements to help the reviewer. It is not certified to catch every fake, so it never approves anyone by itself. A certified service needs an account in the company&apos;s name and its keys on the server.
+      <Alert tone="info" title={auto ? "Connected. A person still gives final approval." : "None connected. Every decision is made by a person."} className="mb-3">
+        The camera step uses a face tracker and random movements to help the reviewer. It is not certified to catch every fake, so it never approves anyone by itself. To connect a certified service, open Outside services.
       </Alert>
       <Card>
         <ul className="divide-y divide-ink-100">
           {IDENTITY_PROVIDERS.map((p) => (
             <li key={p.key} className="px-5 py-4 text-sm">
               <p className="font-medium text-ink-900">
-                {p.name} <Badge tone={provider.active === p.key || p.key === "mediapipe" ? "success" : "neutral"}>{provider.active === p.key || p.key === "mediapipe" ? "In use" : "Not connected"}</Badge>
+                {p.name} <Badge tone={inUse(p.key) ? "success" : "neutral"}>{inUse(p.key) ? "In use" : "Not connected"}</Badge>
               </p>
               <p className="mt-1 text-ink-600">{p.summary}</p>
               <p className="mt-1 text-xs text-ink-500">Needs: {p.needs}</p>

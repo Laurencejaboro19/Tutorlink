@@ -40,7 +40,7 @@ import {
 } from "@/server/admin";
 import { reviewChallenge } from "@/server/challenges";
 import { approveStudentReward, approveTutorReward, distributeRewards, finalizeCycle, markRewardFailed, markRewardPaid, rejectStudentReward, rejectTutorReward } from "@/server/leaderboards";
-import { approvePayout, executePayout, markPayoutCompleted, markPayoutFailed, rejectPayout } from "@/server/payouts";
+import { approvePayout, executePayout, markPayoutCompleted, markPayoutFailed, payByHand, payoutAccount, rejectPayout } from "@/server/payouts";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
@@ -233,7 +233,21 @@ export async function rejectPayoutAction(_p: R, fd: FormData): Promise<R> {
 export async function executePayoutAction(_p: R, fd: FormData): Promise<R> {
   return handle("finance.payouts", z.object({ payoutId: uuidSchema, confirm: confirmed }), fd, async (a, d) => {
     const r = await executePayout(a.id, d.payoutId);
-    return r.status === "initiated" ? "Transfer initiated with the provider." : `Transfer not sent: ${r.failureReason ?? "provider refused"}.`;
+    return r.status === "initiated" ? (r.failureReason ?? "Transfer started. The result shows here once the bank confirms it.") : `Transfer not sent: ${r.failureReason ?? "provider refused"}.`;
+  });
+}
+
+export async function payByHandAction(_p: R, fd: FormData): Promise<R> {
+  return handle("finance.payouts", z.object({ payoutId: uuidSchema, bankReference: z.string().trim().min(4, "Enter the bank's reference").max(80), confirm: confirmed }), fd, async (a, d) => {
+    await payByHand(a.id, d.payoutId, d.bankReference);
+    return "Recorded as paid, and the tutor has been told.";
+  });
+}
+
+export async function payoutAccountAction(_p: R, fd: FormData): Promise<R> {
+  return handle("finance.payouts", z.object({ payoutId: uuidSchema }), fd, async (a, d) => {
+    const b = await payoutAccount(a.id, d.payoutId);
+    return `${b.bankName}, ${b.accountNumber}, ${b.accountName}`;
   });
 }
 

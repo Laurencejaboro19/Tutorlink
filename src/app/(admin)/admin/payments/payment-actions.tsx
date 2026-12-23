@@ -8,6 +8,8 @@ import {
   executeRefundAction,
   markPayoutCompletedAction,
   markPayoutFailedAction,
+  payByHandAction,
+  payoutAccountAction,
   rejectPayoutAction,
   rejectRefundAction,
   retryWebhookAction,
@@ -45,7 +47,7 @@ export function RefundActions({ refundId, status }: { refundId: string; status: 
   );
 }
 
-export function PayoutActions({ payoutId, status }: { payoutId: string; status: string }) {
+export function PayoutActions({ payoutId, status, transfers }: { payoutId: string; status: string; transfers: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       {status === "requested" && (
@@ -60,8 +62,22 @@ export function PayoutActions({ payoutId, status }: { payoutId: string; status: 
           </details>
         </>
       )}
-      {status === "approved" && <AdminForm action={executePayoutAction} hidden={{ payoutId }} submitLabel="Execute transfer" inline confirm="I understand this sends a bank transfer via the provider." />}
-      {(status === "approved" || status === "initiated") && (
+      {status === "approved" && transfers && <AdminForm action={executePayoutAction} hidden={{ payoutId }} submitLabel="Send with Flutterwave" inline confirm="I understand this sends real money to the tutor's bank." />}
+      {status === "approved" && (
+        <details open={!transfers}>
+          <summary className="cursor-pointer text-xs font-semibold text-brand-600 hover:underline">Pay by bank transfer…</summary>
+          <div className="mt-2 space-y-3">
+            <AdminForm action={payoutAccountAction} hidden={{ payoutId }} submitLabel="Show the account to pay" variant="outline" inline />
+            <AdminForm action={payByHandAction} hidden={{ payoutId }} submitLabel="Record as paid" inline confirm="I have sent this money from our bank and it left the account.">
+              <Field label="Bank reference" name={`ref-${payoutId}`}>
+                <Input id={`ref-${payoutId}`} name="bankReference" required className="!min-h-[40px] text-sm" />
+                <FieldError name="bankReference" />
+              </Field>
+            </AdminForm>
+          </div>
+        </details>
+      )}
+      {status === "initiated" && (
         <>
           <AdminForm action={markPayoutCompletedAction} hidden={{ payoutId }} submitLabel="Mark completed" variant="outline" inline confirm="I have confirmed with the provider or bank that this transfer landed." />
           <details>

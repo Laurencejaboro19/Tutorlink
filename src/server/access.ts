@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { recomputeTutorRank } from "./ranking";
+import { activeProvider } from "./services";
 
 /**
  * Central verification service.
@@ -134,6 +135,7 @@ async function componentStates(exec: Exec, userId: string, role: VerifyRole, req
     .limit(1);
   const tp = role === "tutor" ? (await exec.select({ identity: tutorProfiles.identityStatus, identityNote: tutorProfiles.identityReviewNote, qualification: tutorProfiles.qualificationStatus, qualificationNote: tutorProfiles.qualificationReviewNote }).from(tutorProfiles).where(eq(tutorProfiles.userId, userId)).limit(1))[0] : undefined;
 
+  const texts = required.includes("phone") && !u?.phoneVerifiedAt ? await activeProvider("sms") : null;
   const lapsed = !!req && req.status === "verified" && !!req.expiresAt && req.expiresAt <= new Date();
   const open = !!req && ["under_review", "processing"].includes(req.status);
   const identity: ComponentState["state"] = lapsed ? "problem" : req?.status === "verified" || (!req && tp?.identity === "verified") ? "done" : open || (!req && tp?.identity === "pending") ? "review" : req && ["needs_info", "rejected", "suspended", "expired"].includes(req.status) ? "problem" : "todo";
@@ -143,7 +145,7 @@ async function componentStates(exec: Exec, userId: string, role: VerifyRole, req
 
   const states: Record<Exclude<Component, "admin_approval">, { state: ComponentState["state"]; note?: string | null; rejected?: boolean }> = {
     email: { state: u?.emailVerifiedAt ? "done" : "todo" },
-    phone: { state: u?.phoneVerifiedAt ? "done" : u?.phone ? "review" : "todo", note: u?.phoneVerifiedAt ? null : "Our team confirms your number by calling it." },
+    phone: { state: u?.phoneVerifiedAt ? "done" : u?.phone && !texts ? "review" : "todo", note: u?.phoneVerifiedAt ? null : !u?.phone ? "Add your phone number in your account." : texts ? "Confirm it with a code we text to you." : "Our team confirms your number by calling it." },
     identity: { state: identity, note: lapsed ? "Your identity check has expired. Please do it again." : (req?.reviewNote ?? tp?.identityNote ?? null), rejected: req?.status === "rejected" },
     liveness: { state: liveness, note: identity === "done" && liveness === "todo" ? "Your document is accepted. Please also do the camera check." : null },
     qualification: { state: qualification, note: tp?.qualificationNote ?? null, rejected: qual === "rejected" },

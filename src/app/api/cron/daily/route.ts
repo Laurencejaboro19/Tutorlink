@@ -7,6 +7,7 @@ import { ensureOpenCycle } from "@/server/leaderboards";
 import { expireStalePayments } from "@/server/payments";
 import { recomputeAllRanks } from "@/server/ranking";
 import { expireSubscriptions } from "@/server/subscriptions";
+import { purgeServiceCalls } from "@/server/services";
 import { verificationHousekeeping } from "@/server/verification";
 import { expireAccess } from "@/server/access";
 import { expireCredits } from "@/server/credits";
@@ -36,6 +37,7 @@ export async function GET(req: Request) {
       ["cycle", async () => (await ensureOpenCycle()).id],
       ["ranksRecomputed", recomputeAllRanks],
       ["verification", verificationHousekeeping],
+      ["serviceLog", purgeServiceCalls],
       ["access", expireAccess],
       ["expiredOffers", expireStaleOffers],
       ["expiredCredits", () => expireCredits()],

@@ -6,10 +6,13 @@ import { flushEmailQueue } from "@/server/email-queue";
 import { autoProtectStreaks } from "@/server/engagement";
 import { flushNewsletters, startDueCampaigns } from "@/server/newsletter";
 import { runAutomations } from "@/server/newsletter-automations";
+import { retryIdentityChecks } from "@/server/identity-checks";
 import { reconcileOpenPayments } from "@/server/payments";
+import { reconcilePayouts } from "@/server/payouts";
 import { expireProductOrders } from "@/server/product-orders";
 import { flushPushQueue } from "@/server/push";
 import { sendStreakReminders } from "@/server/reminders";
+import { scanBacklog } from "@/server/scanning";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -30,6 +33,9 @@ export async function GET(req: Request) {
       ["dailyChallenges", () => buildDailyChallenges(now)],
       ...(slot < 4 ? ([["protected", () => autoProtectStreaks(now)]] as [string, () => Promise<unknown>][]) : []),
       ["payments", () => reconcileOpenPayments()],
+      ["payouts", () => reconcilePayouts()],
+      ["identityChecks", () => retryIdentityChecks()],
+      ["virusScans", () => scanBacklog()],
       ["expiredHolds", expireHolds],
       ["expiredOrders", () => expireProductOrders(now)],
       ["reminders", () => sendStreakReminders(now)],

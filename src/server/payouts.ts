@@ -9,7 +9,9 @@ import { compareNgn, fromKobo, isPositive, ngn, subNgn, toKobo, type Ngn } from 
 import { notify } from "@/lib/notify";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
-import { FlutterwaveError, initiateTransfer } from "./flutterwave";
+import { compareNames } from "./identity-checks";
+import { FlutterwaveError, fetchTransfer, findTransfer, flutterwaveConfigured, initiateTransfer, payoutsEnabled, resolveAccount, type ProviderTransfer } from "./flutterwave";
+import { callService, ServiceError } from "./services";
 import { postLedger, tutorBalances } from "./ledger";
 import { heldProductEarnings } from "./product-orders";
 
@@ -84,26 +86,39 @@ export async function saveBankAccount(tutorId: string, input: { bankCode: string
   const bank = bankByCode(input.bankCode);
   if (!bank) throw new DomainError("Choose a bank from the list.");
   if (!/^\d{10}$/.test(input.accountNumber)) throw new DomainError("Account number must be 10 digits.");
-  const accountName = input.accountName.trim();
+  let accountName = input.accountName.trim();
   if (accountName.length < 3) throw new DomainError("Enter the account name as it appears at your bank.");
+  // The bank's own name for the number, when it answers. A slip in one digit shows up here, before any money moves.
+  const bankSays = flutterwaveConfigured() ? await namedByBank(bank.code, input.accountNumber) : null;
+  if (bankSays && compareNames(accountName, bankSays.split(/\s+/)) === "different") throw new DomainError("That account number belongs to somebody with a different name. Check the bank, the number and the name.");
+  if (bankSays) accountName = bankSays.slice(0, 120);
+  const nameCheckedAt = bankSays ? new Date() : null;
   const enc = encryptSecret(input.accountNumber);
   await db.transaction(async (tx) => {
     await tx
       .insert(tutorBankAccounts)
-      .values({ tutorId, bankCode: bank.code, bankName: bank.name, accountNumberEnc: enc, accountLast4: input.accountNumber.slice(-4), accountName, updatedAt: new Date() })
+      .values({ tutorId, bankCode: bank.code, bankName: bank.name, accountNumberEnc: enc, accountLast4: input.accountNumber.slice(-4), accountName, nameCheckedAt, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: tutorBankAccounts.tutorId,
-        set: { bankCode: bank.code, bankName: bank.name, accountNumberEnc: enc, accountLast4: input.accountNumber.slice(-4), accountName, updatedAt: new Date() },
+        set: { bankCode: bank.code, bankName: bank.name, accountNumberEnc: enc, accountLast4: input.accountNumber.slice(-4), accountName, nameCheckedAt, updatedAt: new Date() },
       });
-    await audit({ actorId: tutorId, actorRole: "tutor", action: "payout.bank_account_saved", targetType: "user", targetId: tutorId, after: { bankCode: bank.code, last4: input.accountNumber.slice(-4) } }, tx);
+    await audit({ actorId: tutorId, actorRole: "tutor", action: "payout.bank_account_saved", targetType: "user", targetId: tutorId, after: { bankCode: bank.code, last4: input.accountNumber.slice(-4), nameChecked: !!bankSays } }, tx);
+    // Somebody else changing where the money goes should never pass unseen.
+    await notify({ userId: tutorId, type: "payout.bank_changed", title: "Your bank details were saved", body: `Payouts now go to ${bank.name}, account ending ${input.accountNumber.slice(-4)}. If this was not you, change your password and contact support at once.`, href: "/tutor/earnings", dedupeKey: `payout:bank:${tutorId}:${Date.now()}` }, tx);
   });
+}
+
+async function namedByBank(bankCode: string, accountNumber: string): Promise<string | null> {
+  return callService("payouts", "flutterwave", "name", () => resolveAccount(bankCode, accountNumber).catch((e) => {
+    throw e instanceof FlutterwaveError ? new ServiceError("Flutterwave could not confirm the name of an account.", true, e.status) : e;
+  }), 12_000).catch(() => null) || null;
 }
 
 /** Masked view for the UI; never returns the full account number. */
 export async function getBankAccountMasked(tutorId: string) {
   const row = await db.query.tutorBankAccounts.findFirst({ where: eq(tutorBankAccounts.tutorId, tutorId) });
   if (!row) return null;
-  return { bankCode: row.bankCode, bankName: row.bankName, accountLast4: row.accountLast4, accountName: row.accountName, updatedAt: row.updatedAt };
+  return { bankCode: row.bankCode, bankName: row.bankName, accountLast4: row.accountLast4, accountName: row.accountName, nameCheckedAt: row.nameCheckedAt, updatedAt: row.updatedAt };
 }
 
 /* ---------------- balances ---------------- */
@@ -172,11 +187,17 @@ export async function cancelPayoutRequest(tutorId: string, payoutId: string) {
 
 /* ---------------- admin: approve / execute / settle ---------------- */
 
+/** Whoever handles a payout can never be the person it pays. */
+function notOwn(adminId: string, p: { tutorId: string }) {
+  if (adminId === p.tutorId) throw new DomainError("This payout is yours. Another member of the finance team has to handle it.");
+}
+
 /** Posts the ledger debit (idempotent) and moves requested → approved. */
 export async function approvePayout(adminId: string, payoutId: string) {
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, payoutId)).for("update");
     if (!p) throw new DomainError("Payout not found.");
+    notOwn(adminId, p);
     if (p.status === "approved") return p; // idempotent
     if (p.status !== "requested") throw new DomainError(`Only requested payouts can be approved (this one is ${p.status}).`);
     // Re-check the balance at approval time: refunds may have landed since the request.
@@ -197,6 +218,7 @@ export async function rejectPayout(adminId: string, payoutId: string, reason: st
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, payoutId)).for("update");
     if (!p) throw new DomainError("Payout not found.");
+    notOwn(adminId, p);
     if (p.status !== "requested") throw new DomainError(`Only requested payouts can be rejected (this one is ${p.status}).`);
     const [updated] = await tx.update(payouts).set({ status: "cancelled", failureReason: reason.trim() || "Rejected by finance", approvedBy: adminId, updatedAt: new Date() }).where(eq(payouts.id, p.id)).returning();
     await audit({ actorId: adminId, actorRole: "admin", action: "payout.rejected", targetType: "payout", targetId: p.id, after: { reason } }, tx);
@@ -213,6 +235,7 @@ export async function rejectPayout(adminId: string, payoutId: string, reason: st
 export async function executePayout(adminId: string, payoutId: string) {
   const p = await db.query.payouts.findFirst({ where: eq(payouts.id, payoutId) });
   if (!p) throw new DomainError("Payout not found.");
+  notOwn(adminId, p);
   if (p.status !== "approved") throw new DomainError(`Only approved payouts can be sent (this one is ${p.status}).`);
   const bank = await db.query.tutorBankAccounts.findFirst({ where: eq(tutorBankAccounts.tutorId, p.tutorId) });
   if (!bank) throw new DomainError("The tutor has no bank details on file.");
@@ -246,13 +269,75 @@ export async function executePayout(adminId: string, payoutId: string) {
       return updated;
     });
   } catch (e) {
-    if (e instanceof FlutterwaveError) {
+    if (e instanceof FlutterwaveError && !(e.status && e.status >= 500)) {
       const [updated] = await db.update(payouts).set({ failureReason: e.message, updatedAt: new Date() }).where(and(eq(payouts.id, p.id), eq(payouts.status, "approved"))).returning();
       await audit({ actorId: adminId, actorRole: "admin", action: "payout.transfer_refused", targetType: "payout", targetId: p.id, after: { reason: e.message } });
       return updated ?? p;
     }
-    throw e;
+    // No answer at all: the transfer may have gone. Hold the payout here so nobody pays it twice; the timed job finds out.
+    const [held] = await db.update(payouts).set({ status: "initiated", failureReason: "Flutterwave did not answer. Checking whether the transfer went through.", updatedAt: new Date() }).where(and(eq(payouts.id, p.id), eq(payouts.status, "approved"))).returning();
+    await audit({ actorId: adminId, actorRole: "admin", action: "payout.no_answer", targetType: "payout", targetId: p.id });
+    return held ?? p;
   }
+}
+
+/** Finance sent the money from the company's own bank and records the bank's reference. */
+export async function payByHand(adminId: string, payoutId: string, bankReference: string) {
+  const ref = bankReference.trim();
+  if (ref.length < 4) throw new DomainError("Enter the reference from the bank's receipt.");
+  return db.transaction(async (tx) => {
+    const [p] = await tx.select().from(payouts).where(eq(payouts.id, payoutId)).for("update");
+    if (!p) throw new DomainError("Payout not found.");
+    notOwn(adminId, p);
+    if (p.status !== "approved") throw new DomainError(p.status === "initiated" ? "A Flutterwave transfer for this payout has already started. Wait for its result before paying by hand." : `Only approved payouts can be paid (this one is ${p.status}).`);
+    const [twin] = await tx.select({ id: payouts.id }).from(payouts).where(and(eq(payouts.manualRef, ref), eq(payouts.method, "manual"))).limit(1);
+    if (twin) throw new DomainError("That bank reference is already on another payout.");
+    const [updated] = await tx.update(payouts).set({ status: "completed", method: "manual", manualRef: ref.slice(0, 80), failureReason: null, updatedAt: new Date() }).where(eq(payouts.id, p.id)).returning();
+    await audit({ actorId: adminId, actorRole: "admin", action: "payout.paid_by_hand", targetType: "payout", targetId: p.id, before: { status: p.status }, after: { bankReference: ref } }, tx);
+    await notify({ userId: p.tutorId, type: "payout.completed", title: "Payout sent", body: `₦${Number(p.amountNgn).toLocaleString("en-NG")} was transferred to your bank account.`, href: "/tutor/earnings", dedupeKey: `notify:payout:${p.id}:completed` }, tx);
+    return updated;
+  });
+}
+
+/** The full account number, for paying by hand. Every look is in the audit log. */
+export async function payoutAccount(adminId: string, payoutId: string) {
+  const p = await db.query.payouts.findFirst({ where: eq(payouts.id, payoutId) });
+  if (!p || p.status !== "approved") throw new DomainError("Bank details can be opened only for an approved payout that is waiting to be paid.");
+  notOwn(adminId, p);
+  const bank = await db.query.tutorBankAccounts.findFirst({ where: eq(tutorBankAccounts.tutorId, p.tutorId) });
+  if (!bank) throw new DomainError("The tutor has no bank details on file.");
+  await audit({ actorId: adminId, actorRole: "admin", action: "payout.account_opened", targetType: "payout", targetId: p.id });
+  return { bankName: bank.bankName, accountNumber: decryptSecret(bank.accountNumberEnc), accountName: bank.accountName };
+}
+
+/** Every 15 minutes: ask about transfers whose result never arrived. */
+export async function reconcilePayouts(limit = 10) {
+  if (!payoutsEnabled() || !flutterwaveConfigured()) return { off: true };
+  const rows = await db.select().from(payouts).where(and(eq(payouts.status, "initiated"), sql`${payouts.updatedAt} < now() - interval '10 minutes'`)).orderBy(payouts.updatedAt).limit(limit);
+  const out = { checked: rows.length, settled: 0, returned: 0 };
+  for (const p of rows) {
+    let t: ProviderTransfer | null;
+    try {
+      t = p.providerRef ? await fetchTransfer(p.providerRef) : await findTransfer(p.reference);
+    } catch {
+      continue; // try again next time
+    }
+    if (t && t.reference !== p.reference) continue;
+    const status = String(t?.status ?? "").toUpperCase();
+    if (status === "SUCCESSFUL") await markPayoutCompleted(null, p.id, t);
+    else if (status === "FAILED") await markPayoutFailed(null, p.id, t!.complete_message?.trim() || "The bank transfer failed at the provider.", t);
+    else if (t) {
+      await db.update(payouts).set({ providerRef: String(t.id), failureReason: null, updatedAt: new Date() }).where(and(eq(payouts.id, p.id), eq(payouts.status, "initiated")));
+      continue;
+    } else if (Date.now() - p.updatedAt.getTime() > 60 * 60_000) {
+      // Flutterwave has no such transfer an hour later, so it never started and can be sent again.
+      await db.update(payouts).set({ status: "approved", failureReason: "Flutterwave has no record of this transfer. It can be sent again.", updatedAt: new Date() }).where(and(eq(payouts.id, p.id), eq(payouts.status, "initiated")));
+      out.returned++;
+      continue;
+    } else continue;
+    out.settled++;
+  }
+  return out;
 }
 
 /** Provider confirmed the transfer (webhook or admin reconciliation). */
@@ -260,6 +345,7 @@ export async function markPayoutCompleted(actorId: string | null, payoutId: stri
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, payoutId)).for("update");
     if (!p) throw new DomainError("Payout not found.");
+    if (actorId) notOwn(actorId, p);
     if (p.status === "completed") return p;
     if (p.status !== "initiated" && p.status !== "approved") throw new DomainError(`A ${p.status} payout cannot be marked completed.`);
     const [updated] = await tx
@@ -278,6 +364,7 @@ export async function markPayoutFailed(actorId: string | null, payoutId: string,
   return db.transaction(async (tx) => {
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, payoutId)).for("update");
     if (!p) throw new DomainError("Payout not found.");
+    if (actorId) notOwn(actorId, p);
     if (p.status === "failed") return p;
     if (p.status !== "initiated" && p.status !== "approved") throw new DomainError(`A ${p.status} payout cannot be marked failed.`);
     // The debit was posted at approval; return the money to the tutor's balance.
@@ -311,8 +398,9 @@ export async function listPayouts(opts: { status?: PayoutStatus; page?: number; 
   const where = opts.status ? eq(payouts.status, opts.status) : undefined;
   const [rows, [{ n }]] = await Promise.all([
     db
-      .select({ payout: payouts, tutorName: users.fullName, tutorEmail: users.email })
+      .select({ payout: payouts, tutorName: users.fullName, tutorEmail: users.email, nameChecked: tutorBankAccounts.nameCheckedAt, bankChangedAt: tutorBankAccounts.updatedAt })
       .from(payouts)
+      .leftJoin(tutorBankAccounts, eq(tutorBankAccounts.tutorId, payouts.tutorId))
       .innerJoin(users, eq(users.id, payouts.tutorId))
       .where(where)
       .orderBy(desc(payouts.createdAt))

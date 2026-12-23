@@ -5,6 +5,7 @@ import { formatDateTime } from "@/lib/time";
 import { auditTrailFor } from "@/server/admin";
 import { ID_DOCUMENT_TYPES, STATUS_LABELS, STEP_LABELS, verificationCase, type CaptureCheck, type ChallengeStep, type IdDocumentType } from "@/server/verification";
 import type { LivenessEvidence } from "@/server/liveness";
+import type { AutoChecks } from "@/server/identity-checks";
 import { AuditTrail, DL } from "../../_components/table";
 import { DecisionForm, RevealNumber } from "./case-forms";
 
@@ -94,6 +95,7 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
               )}
             </Card>
           )}
+          {r.providerResult ? <AutoResults checks={r.providerResult as AutoChecks} /> : null}
           <Card>
             <CardHeader title={r.kind === "identity" ? "Identity document" : "Evidence"} />
             <div className="px-5 pb-5">
@@ -159,5 +161,32 @@ export default async function VerificationCasePage({ params }: PageProps<"/admin
         </div>
       </div>
     </>
+  );
+}
+
+/** What the outside service answered. It informs the reviewer; only a full set of passes is ever accepted without one. */
+function AutoResults({ checks }: { checks: AutoChecks }) {
+  const rows = [
+    ["Live person", checks.live],
+    ["Face against the ID photo", checks.document],
+    ["NIN against the national record", checks.record],
+  ] as const;
+  const nameText = { same: "The name matches the account.", partly: "Only part of the name matches the account.", different: "The name does not match the account." } as const;
+  return (
+    <Card>
+      <CardHeader title="Automatic checks" description={`Run ${formatDateTime(new Date(checks.at))}`} />
+      <ul className="divide-y divide-ink-100 text-sm">
+        {rows.map(([label, c]) => (
+          <li key={label} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+            <span>
+              <span className="block font-medium text-ink-900">{label}</span>
+              <span className="text-ink-500">{c ? `${c.by}${c.score !== null ? `, score ${c.score} of 100` : ""}. ${c === checks.record ? nameText[checks.record.name] : ""}` : "Not run"}</span>
+            </span>
+            <Badge tone={!c ? "neutral" : c.passed ? "success" : "warning"}>{!c ? "Not run" : c.passed ? "Passed" : "Look closely"}</Badge>
+          </li>
+        ))}
+      </ul>
+      {checks.problems.length > 0 && <ul className="list-disc space-y-1 px-5 pb-5 pl-10 text-sm text-warning-600">{checks.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+    </Card>
   );
 }

@@ -77,6 +77,7 @@ export const adminNav: NavItem[] = [
   { href: "/admin/health", label: "Platform health", perm: "security.monitor" },
   { href: "/admin/security", label: "Security", perm: ["security.monitor", "admins.manage"] },
   { href: "/admin/emergency", label: "Emergency controls", perm: "emergency.control" },
+  { href: "/admin/services", label: "Outside services", perm: "settings.manage" },
   { href: "/admin/settings", label: "Platform settings", perm: "settings.manage" },
   { href: "/admin/audit", label: "Audit log", perm: "audit.view" },
 ];

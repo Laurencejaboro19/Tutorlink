@@ -2,12 +2,11 @@ import Link from "next/link";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ledgerEntries } from "@/db/schema";
-import { Alert, Badge, Card, CardHeader, Pagination, PageHeader, Stat, type Tone } from "@/components/ui";
+import { Badge, Card, CardHeader, Pagination, PageHeader, Stat, type Tone } from "@/components/ui";
 import { requireTutor } from "@/lib/auth";
 import { formatNgn, fromKobo, ngn, percentOf, subNgn, toKobo } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { formatDateTime } from "@/lib/time";
-import { payoutsEnabled } from "@/server/flutterwave";
 import type { LedgerKind } from "@/server/ledger";
 import { NIGERIAN_BANKS, getBankAccountMasked, listTutorPayouts, payoutStatusLabel, requestableBalance, type PayoutStatus } from "@/server/payouts";
 import { getActivePlan, listPlans } from "@/server/plans";
@@ -99,7 +98,6 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const minNgn = ngn(minPayout);
   const canRequest = Boolean(bank) && toKobo(balances.requestable) >= toKobo(minNgn);
-  const transfersLive = payoutsEnabled();
 
   return (
     <>
@@ -238,14 +236,9 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
 
       {/* Payouts */}
       <h2 className="mb-3 mt-8 text-lg font-semibold text-ink-900">Payouts</h2>
-      {!transfersLive && (
-        <Alert tone="warning" className="mb-4" title="Bank transfers are not switched on for this deployment">
-          You can save bank details and submit payout requests, and finance can approve them, but no money moves until the operator enables transfers (PAYOUTS_ENABLED). Approved payouts wait in the queue.
-        </Alert>
-      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Bank details" description={bank ? `${bank.bankName} · ••••••${bank.accountLast4} · ${bank.accountName}` : "Where payouts are sent. Required before you can request one."} />
+          <CardHeader title="Bank details" description={bank ? `${bank.bankName} · ••••••${bank.accountLast4} · ${bank.accountName}${bank.nameCheckedAt ? " (name confirmed by the bank)" : ""}` : "Where payouts are sent. Required before you can request one."} />
           <div className="px-5 pb-5">
             <BankDetailsForm banks={NIGERIAN_BANKS} current={bank ? { bankCode: bank.bankCode, accountLast4: bank.accountLast4, accountName: bank.accountName } : null} />
           </div>
@@ -262,7 +255,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
               <p className="font-semibold text-ink-700">What happens next</p>
               <ol className="mt-1 list-decimal space-y-1 pl-4">
                 <li>{requireApproval ? "The finance team reviews your request. Your balance is not touched until they approve it." : "Your request is queued for processing."}</li>
-                <li>On approval the amount is deducted from your available balance and a bank transfer is sent through Flutterwave.</li>
+                <li>On approval the amount is deducted from your available balance and the money is sent to your bank account.</li>
                 <li>If the transfer fails, the amount is returned to your balance automatically and you are notified.</li>
               </ol>
               <p className="mt-2">You can withdraw a request any time before it is approved.</p>

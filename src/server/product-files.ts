@@ -3,12 +3,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, ne, or, gt, sql } from "drizzle-orm";
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { db, type Tx } from "@/db";
-import { productDownloads, productFiles, productOrders, products, users } from "@/db/schema";
+import { productDownloads, productFiles, productOrders, products, users, type ScanStatus } from "@/db/schema";
 import { blobConfigured, deleteDocument, getDocument, openStored, putDocument, sanitiseFileName, storedSize } from "@/lib/blob";
 import { keyedHash } from "@/lib/crypto";
 import { FILE_TYPES, maxFor, uploadProblem, type FileKind } from "@/lib/product-files";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
+import { getSetting } from "@/lib/settings";
+import { INFECTED, scanNow } from "@/server/scanning";
+import { activeProvider } from "@/server/services";
 
 /**
  * Product files. Everything lives in the private store. Files over a few megabytes go from the
@@ -96,9 +99,12 @@ export async function attachUpload(input: { product: Pick<typeof products.$infer
   let pages: number | null = null;
   let warnings: string[] = [];
   let sha: string | null = null;
+  let scan: ScanStatus = "off";
   if (FILE_TYPES[type].group === "media") {
     const { stream } = await openStored(pathname, url, "bytes=0-4095");
     if (!bytesMatch(Buffer.from(await new Response(stream).arrayBuffer()), type)) return drop("That file is not really the kind of file its name says.");
+    // Videos can be long, so a small one is scanned by the next timed run rather than while the seller waits.
+    if (await activeProvider("scan")) scan = size > (await getSetting("scan.max_mb")) * 1024 * 1024 ? "too_big" : "waiting";
   } else {
     const { bytes } = await getDocument(pathname, url);
     if (!bytesMatch(bytes, type)) return drop("That file is not really the kind of file its name says.");
@@ -107,6 +113,8 @@ export async function attachUpload(input: { product: Pick<typeof products.$infer
     } catch (e) {
       return drop(e instanceof DomainError ? e.message : "This file could not be read.");
     }
+    ({ status: scan } = await scanNow(bytes, FILE_TYPES[type].ext));
+    if (scan === "infected") return drop(INFECTED);
     sha = createHash("sha256").update(bytes).digest("hex");
     if (kind === "main") {
       // The same file under somebody else's name is the plainest sign of copying.
@@ -119,7 +127,7 @@ export async function attachUpload(input: { product: Pick<typeof products.$infer
     const [p] = await tx.select({ v: products.liveVersion }).from(products).where(eq(products.id, product.id)).for("update");
     const v = nextVersion({ liveVersion: p.v });
     if ((await tx.$count(productFiles, and(eq(productFiles.productId, product.id), inVersion(v)))) >= 60) throw new DomainError("A product can hold up to 60 files.");
-    const [row] = await tx.insert(productFiles).values({ productId: product.id, kind, title: input.title.trim().slice(0, 160) || "File", contentType: type, sizeBytes: size, storageKey: pathname, downloadUrl: url, sha256: sha, pages, warnings, addedIn: v, uploadedBy: input.userId }).returning();
+    const [row] = await tx.insert(productFiles).values({ productId: product.id, kind, title: input.title.trim().slice(0, 160) || "File", contentType: type, sizeBytes: size, storageKey: pathname, downloadUrl: url, sha256: sha, pages, warnings, addedIn: v, scanStatus: scan, scannedAt: scan === "clean" ? new Date() : null, uploadedBy: input.userId }).returning();
     return row;
   });
 }
@@ -167,7 +175,7 @@ export async function ownedFile(userId: string, orderId: string, fileId: string)
   const [row] = await db.select({ order: productOrders, status: products.status, live: products.liveVersion }).from(productOrders).innerJoin(products, eq(products.id, productOrders.productId))
     .where(and(eq(productOrders.id, orderId), eq(productOrders.buyerId, userId), eq(productOrders.status, "paid")));
   if (!row || row.status === "removed") return null;
-  const [file] = await db.select().from(productFiles).where(and(eq(productFiles.id, fileId), eq(productFiles.productId, row.order.productId), eq(productFiles.kind, "main"), inVersion(row.live)));
+  const [file] = await db.select().from(productFiles).where(and(eq(productFiles.id, fileId), eq(productFiles.productId, row.order.productId), eq(productFiles.kind, "main"), ne(productFiles.scanStatus, "infected"), inVersion(row.live)));
   return file ? { file, order: row.order } : null;
 }
 

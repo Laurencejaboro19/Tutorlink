@@ -7,7 +7,10 @@ import { getSetting } from "@/lib/settings";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { ROLE_LABELS, verificationState } from "@/server/access";
 import { ID_DOCUMENT_TYPES, STATUS_LABELS, identityStatusFor, type IdDocumentType } from "@/server/verification";
+import { automaticChecks } from "@/server/identity-checks";
+import { activeProvider } from "@/server/services";
 import { DeleteFramesButton } from "./delete-frames";
+import { PhoneCode } from "./phone-code";
 import { VerifyFlow } from "./verify-flow";
 
 export const metadata = { title: "Verification" };
@@ -18,6 +21,8 @@ const TONE = { not_started: "neutral", pending: "neutral", processing: "info", u
 export default async function VerifyPage() {
   const user = await requireUser();
   const [{ status, request }, states, frameDays] = await Promise.all([identityStatusFor(user.id), verificationState(user), getSetting("verification.frame_retention_days")]);
+  const [auto, sms] = await Promise.all([automaticChecks(), activeProvider("sms")]);
+  const outside = [...new Set([auto?.identity, auto?.liveness].filter((x): x is string => !!x))].map((k) => (k === "aws" ? "Amazon Web Services" : "Dojah"));
   const waiting = status === "under_review" || status === "processing";
   // A role can use this form when its document or camera check is still open.
   const roles = states
@@ -32,6 +37,7 @@ export default async function VerifyPage() {
       <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
         <PageHeader title="Verification" description="You can look around with a basic account. Verification unlocks booking, messaging, teaching and selling, and keeps everyone safe." />
         <VerificationCards states={states} className="mb-6" />
+        {sms && user.phone && !user.phoneVerifiedAt && states.some((s) => s.components.some((c) => c.key === "phone")) && <PhoneCode phone={user.phone} />}
         {needsQualification && (
           <Card className="mb-6">
             <CardHeader title="Add your qualification" description="Tutors need at least one degree, certificate or licence checked by our team." />
@@ -71,7 +77,7 @@ export default async function VerifyPage() {
           <Card>
             <CardHeader title={request ? "Send a new submission" : "Identity check"} description="It takes about 3 minutes. Use a phone or a computer with a camera." />
             <div className="px-5 pb-5">
-              <VerifyFlow roles={roles} />
+              <VerifyFlow roles={roles} outside={outside} providerCamera={auto?.liveness === "aws"} />
             </div>
           </Card>
         )}

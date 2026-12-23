@@ -9,6 +9,7 @@ import { assertUser, getCurrentUser } from "@/lib/auth";
 import { CATEGORY_KEYS, effectivePrefs, type CategoryKey } from "@/lib/notification-prefs";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, phoneSchema } from "@/lib/validation";
+import { syncVerification } from "@/server/access";
 import { removeAvatar, setAvatar } from "@/server/profile-images";
 import { assertFeature } from "@/lib/features";
 
@@ -22,7 +23,11 @@ export async function updateContactAction(_prev: R, formData: FormData): Promise
   if (!user) return fail("Sign in first.");
   const parsed = parseForm(contactSchema, formData);
   if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
-  await db.update(users).set({ displayName: parsed.data.displayName, phone: parsed.data.phone, updatedAt: new Date() }).where(eq(users.id, user.id));
+  await db.transaction(async (tx) => {
+    // A new number has to be confirmed again: the database clears the old confirmation itself.
+    await tx.update(users).set({ displayName: parsed.data.displayName, phone: parsed.data.phone, updatedAt: new Date() }).where(eq(users.id, user.id));
+    if (parsed.data.phone !== user.phone) await syncVerification(tx, user.id, { actorId: user.id });
+  });
   return succeed(undefined, "Saved.");
 }
 

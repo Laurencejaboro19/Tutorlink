@@ -22,11 +22,11 @@ export default async function AdminPayoutsPage({ searchParams }: PageProps<"/adm
   const enabled = payoutsEnabled();
   return (
     <>
-      <PageHeader title="Payouts" description="Approving posts the ledger debit; executing sends the bank transfer; completion/failure is confirmed from the provider." />
+      <PageHeader title="Payouts" description="Approving takes the amount out of the tutor's balance. Then send it with Flutterwave, or pay from your bank and record the reference." />
       <PaymentsNav active="payouts" />
       {!enabled && (
-        <Alert tone="warning" title="PAYOUTS_ENABLED is not true on this deployment" className="mb-4">
-          Approvals still work, but executing a transfer will be refused by the provider gate and the payout will stay approved with the reason recorded.
+        <Alert tone="info" title="Flutterwave transfers are off" className="mb-4">
+          Approve a payout, pay it from your company bank, then record the bank&apos;s reference here. To send from the Flutterwave balance instead, see Outside services.
         </Alert>
       )}
       <FilterBar action="/admin/payments/payouts">
@@ -51,7 +51,7 @@ export default async function AdminPayoutsPage({ searchParams }: PageProps<"/adm
             </tr>
           </thead>
           <tbody>
-            {data.rows.map(({ payout: p, tutorEmail, tutorName }) => (
+            {data.rows.map(({ payout: p, tutorEmail, tutorName, nameChecked, bankChangedAt }) => (
               <tr key={p.id}>
                 <td>
                   <When d={p.createdAt} />
@@ -69,11 +69,14 @@ export default async function AdminPayoutsPage({ searchParams }: PageProps<"/adm
                 <td className="text-right tabular-nums">{formatNgn(p.amountNgn)}</td>
                 <td className="max-w-[260px] whitespace-normal text-xs text-ink-600">
                   {p.providerRef && <div>Provider ref {p.providerRef}</div>}
+                  {p.manualRef && <div>Paid by hand, bank reference {p.manualRef}</div>}
+                  {["requested", "approved"].includes(p.status) && <div>{nameChecked ? "The bank confirmed the account name" : "Account name not confirmed by the bank"}</div>}
+                  {["requested", "approved"].includes(p.status) && bankChangedAt && bankChangedAt > p.createdAt && <div className="text-danger-600">Bank details changed after this request. Ask the tutor before paying.</div>}
                   {p.failureReason && <div className="text-danger-600">{p.failureReason}</div>}
                 </td>
                 {canFinance && (
                   <td>
-                    <PayoutActions payoutId={p.id} status={p.status} />
+                    {p.tutorId === viewer.id ? <span className="text-xs text-ink-500">Yours: someone else handles it</span> : <PayoutActions payoutId={p.id} status={p.status} transfers={enabled} />}
                   </td>
                 )}
               </tr>

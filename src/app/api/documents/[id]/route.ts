@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, loadAdminPermissions } from "@/lib/auth";
+import { DomainError } from "@/lib/result";
 import { openDocumentForViewer } from "@/server/documents";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/documents/[id]"
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (e) {
+    if (e instanceof DomainError && e.code === "document_scanning") return new NextResponse(e.message, { status: 423, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     return notFound();
   }
 }

@@ -1,11 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
 import { startIdentityCheckAction, submitIdentityCheckAction } from "@/server/verification-actions";
+import type { ProviderSession } from "./provider-camera";
 import { depthSignal, loadTracker, read, stepWatcher, type FaceReading } from "./face-tracker";
+
+// Large, and needed only when that service is switched on.
+const ProviderCamera = dynamic(() => import("./provider-camera"), { ssr: false, loading: () => <p className="text-sm text-ink-600">Getting the camera check ready…</p> });
 
 type Role = "tutor" | "student" | "guardian";
 type Capture = { ms: number; auto: boolean; step: string; blob: Blob; url: string; brightness: number; sharpness: number; faceInOval: boolean | null };
@@ -104,15 +109,17 @@ async function shrinkImage(file: File): Promise<File> {
   return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
 }
 
-export function VerifyFlow({ roles }: { roles: { value: Role; label: string; camera: boolean }[] }) {
+/** `outside` names the services that will see the pictures, so the person agrees to exactly that. */
+export function VerifyFlow({ roles, outside, providerCamera }: { roles: { value: Role; label: string; camera: boolean }[]; outside: string[]; providerCamera: boolean }) {
   const router = useRouter();
   const [role, setRole] = useState<Role>(roles[0]?.value ?? "student");
   const [agreed, setAgreed] = useState(false);
-  const [phase, setPhase] = useState<"intro" | "camera" | "document" | "done">("intro");
-  const [challenge, setChallenge] = useState<{ id: string; nonce: string; steps: string[] } | null>(null);
+  const [phase, setPhase] = useState<"intro" | "camera" | "provider" | "document" | "done">("intro");
+  const [challenge, setChallenge] = useState<{ id: string; nonce: string; steps: string[]; camera: ProviderSession | null } | null>(null);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [doneText, setDoneText] = useState("");
   const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"loading" | "auto" | "manual">("loading");
@@ -250,6 +257,7 @@ export function VerifyFlow({ roles }: { roles: { value: Role; label: string; cam
     setChallenge(res.data);
     setCaptures([]);
     lookRef.current = { lost: 0, multi: 0, depth: null, base: null };
+    if (res.data.camera) return setPhase("provider");
     if (res.data.steps.length === 0) return setPhase("document");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
@@ -300,14 +308,15 @@ export function VerifyFlow({ roles }: { roles: { value: Role; label: string; cam
     const res = await submitIdentityCheckAction(fd);
     setBusy(false);
     if (!res.ok) return setError(res.error);
+    setDoneText(res.message ?? "");
     setPhase("done");
     router.refresh();
   }
 
   if (phase === "done") {
     return (
-      <Alert tone="success" title="Submitted for review">
-        A verification officer will check it and we will notify you when it is decided.
+      <Alert tone="success" title="Submitted">
+        {doneText || "A verification officer will check it and we will notify you when it is decided."}
       </Alert>
     );
   }
@@ -327,23 +336,40 @@ export function VerifyFlow({ roles }: { roles: { value: Role; label: string; cam
           </Field>
         )}
         <ul className="list-disc space-y-1 pl-5 text-sm text-ink-700">
-          {needsCamera && <li>Your camera follows a few movements in a new random order, such as turning your head or blinking, and takes one still picture of each. Nothing is recorded as video.</li>}
+          {needsCamera && providerCamera && <li>Your camera checks that you are really there. Hold your face inside the shape and keep still. The screen flashes a few colours, so skip this and contact Support if flashing light affects you.</li>}
+          {needsCamera && !providerCamera && <li>Your camera follows a few movements in a new random order, such as turning your head or blinking, and takes one still picture of each. Nothing is recorded as video.</li>}
           <li>{needsCamera ? "Then you add" : "You add"} a photo of your NIN slip, passport, driver&apos;s licence or voter&apos;s card, and its number.</li>
           <li>
-            A trained person on our team {needsCamera ? "compares them" : "checks it"}. {needsCamera ? "The camera step alone never approves anyone. " : ""}Your document number is stored encrypted.{needsCamera ? " Camera pictures are deleted 30 days after a decision, and you can delete them sooner from this page." : ""}
+            {outside.length > 0 && `${outside.join(" and ")} ${outside.length > 1 ? "check" : "checks"} your pictures and number for us, and a trained person on our team makes the final decision. `}
+            {outside.length === 0 && `A trained person on our team ${needsCamera ? "compares them" : "checks it"}. `}
+            {needsCamera ? "The camera step alone never approves anyone. " : ""}Your document number is stored encrypted.{needsCamera ? " Camera pictures are deleted 30 days after a decision, and you can delete them sooner from this page." : ""}
           </li>
-          {needsCamera && <li>The first time, the face tracker downloads about 9 MB. If your connection is slow it switches to simple pictures by itself.</li>}
+          {needsCamera && !providerCamera && <li>The first time, the face tracker downloads about 9 MB. If your connection is slow it switches to simple pictures by itself.</li>}
         </ul>
         <Checkbox
           checked={agreed}
           onChange={(e) => setAgreed(e.target.checked)}
-          label={needsCamera ? "I am 18 or older, this is my own identity, and I agree to TutorLink-NG taking pictures of my face and comparing them with my document to verify me." : "I am 18 or older, this is my own identity, and I agree to TutorLink-NG checking my document to verify me."}
+          label={`I am 18 or older, this is my own identity, and I agree to TutorLink-NG ${needsCamera ? "taking pictures of my face and comparing them with my document" : "checking my document"} to verify me${outside.length ? `, and to ${outside.join(" and ")} checking them against official records for TutorLink-NG` : ""}.`}
         />
         {error && <Alert tone="danger">{error}</Alert>}
         <Button onClick={begin} disabled={!agreed || busy} loading={busy}>
           {needsCamera ? "Start camera check" : "Continue to my document"}
         </Button>
       </div>
+    );
+  }
+
+  if (phase === "provider" && challenge?.camera) {
+    return (
+      <ProviderCamera
+        session={challenge.camera}
+        onDone={() => setPhase("document")}
+        onFail={(message) => {
+          setError(message);
+          setChallenge(null);
+          setPhase("intro");
+        }}
+      />
     );
   }
 
@@ -407,7 +433,7 @@ export function VerifyFlow({ roles }: { roles: { value: Role; label: string; cam
         void submit(e.currentTarget);
       }}
     >
-      {captures.length > 0 && <Alert tone="success">Camera step done. Now add your document.</Alert>}
+      {(captures.length > 0 || challenge?.camera) && <Alert tone="success">Camera step done. Now add your document.</Alert>}
       <Field label="Document type" name="documentType" required>
         <Select id="documentType" name="documentType" defaultValue="nin" required>
           {DOC_TYPES.map(([v, l]) => (

@@ -8,6 +8,7 @@ import { emailProviderConfigured } from "@/lib/email";
 import { notify } from "@/lib/notify";
 import { effectivePermissions, type AdminRole } from "@/lib/permissions";
 import { platformDay } from "@/lib/time";
+import { serviceStates } from "@/server/services";
 import { flutterwaveConfigured, flutterwaveMode } from "@/server/flutterwave";
 
 /**
@@ -50,6 +51,12 @@ export async function healthChecks(): Promise<Check[]> {
       (select count(*)::int from reports where status = 'open' and created_at < now() - interval '24 hours') as stale_reports,
       (select count(*)::int from audit_logs where action = 'security.login_rate_limited' and created_at > now() - interval '1 day') as login_limits`)
   ).rows[0] as Record<string, number | string | null>;
+
+  // A service that is on and whose newest call failed: usually an empty wallet or a changed key.
+  for (const s of await serviceStates()) {
+    if (s.state !== "on" || !s.last) continue;
+    checks.push({ key: `service_${s.key}`, label: s.label, status: s.last.ok ? "ok" : "warn", detail: s.last.ok ? `Working, through ${s.provider?.name}` : (s.last.note ?? "The last call failed") });
+  }
 
   const lastDaily = r.last_daily ? new Date(String(r.last_daily)) : null;
   const hoursSince = lastDaily ? (Date.now() - lastDaily.getTime()) / 3_600_000 : null;

@@ -1,18 +1,22 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { assertAdmin, assertUser, getCurrentSession } from "@/lib/auth";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { parseForm, uuidSchema } from "@/lib/validation";
 import { COMPONENTS, FEATURE_KEYS, VERIFY_ROLES, type Feature } from "@/server/access";
+import { runIdentityChecks } from "@/server/identity-checks";
 import { verifySecondFactor } from "@/server/mfa";
+import { confirmPhoneCode, sendPhoneCode } from "@/server/phone-codes";
+import { userForm } from "@/server/user-form";
 import { approveRole, confirmPhone, holdRole, reinstateRole, setFeatureRule, setRoleRequirements, suspendRole } from "@/server/verification-admin";
 import { DECISIONS, ID_DOCUMENT_TYPES, decideVerification, deleteMyFrames, revealDocumentNumber, startIdentityCheck, submitIdentityCheck, type IdDocumentType } from "@/server/verification";
 
 type R = ActionResult<{ redirectTo?: string }> | null;
 
-export type StartResult = ActionResult<{ id: string; nonce: string; steps: string[] }>;
+export type StartResult = ActionResult<Awaited<ReturnType<typeof startIdentityCheck>>>;
 
 export async function startIdentityCheckAction(roleContext: "tutor" | "student" | "guardian"): Promise<StartResult> {
   try {
@@ -38,12 +42,25 @@ export async function submitIdentityCheckAction(fd: FormData): Promise<ActionRes
     const doc = fd.get("document");
     if (!(doc instanceof File) || doc.size === 0) return fail("Add a photo or scan of your document.", { document: ["Required"] });
     const frames = fd.getAll("frames").filter((f): f is File => f instanceof File && f.size > 0);
-    await submitIdentityCheck(user.id, { ...parsed.data, documentFile: doc, frames, captureChecks: String(fd.get("captureChecks") ?? ""), liveness: String(fd.get("liveness") ?? "") });
+    const { checking, id } = await submitIdentityCheck(user.id, { ...parsed.data, documentFile: doc, frames, captureChecks: String(fd.get("captureChecks") ?? ""), liveness: String(fd.get("liveness") ?? "") });
+    // The answer goes back at once; the checks run after it, and the timed job picks up any that fail.
+    if (checking) after(() => runIdentityChecks(id).catch((e) => console.error("identity checks", e instanceof Error ? e.message : e)));
     revalidatePath("/verify");
-    return succeed(undefined, "Submitted. A verification officer will review it and we will notify you.");
+    return succeed(undefined, checking ? "Submitted. We are checking it now and will tell you the result." : "Submitted. A verification officer will review it and we will notify you.");
   } catch (e) {
     return toActionError(e);
   }
+}
+
+export async function sendPhoneCodeAction(_p: R, fd: FormData): Promise<R> {
+  return userForm(z.object({}), fd, async (u) => `Code sent to ${(await sendPhoneCode(u.id)).phone}.`);
+}
+export async function confirmPhoneCodeAction(_p: R, fd: FormData): Promise<R> {
+  return userForm(z.object({ code: z.string().trim().min(6, "Enter the 6 numbers").max(7) }), fd, async (u, d) => {
+    await confirmPhoneCode(u.id, d.code);
+    revalidatePath("/verify");
+    return "Your number is confirmed.";
+  });
 }
 
 export async function deleteMyFramesAction(): Promise<ActionResult> {

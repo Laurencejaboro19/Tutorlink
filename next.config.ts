@@ -9,7 +9,7 @@ import type { NextConfig } from "next";
  * navigation target only.
  */
 const isDev = process.env.NODE_ENV !== "production";
-const contentSecurityPolicy = [
+const csp = (extraConnect = "") => [
   "default-src 'self'",
   // 'wasm-unsafe-eval' lets the self-hosted face tracker compile; it does not allow eval() of strings.
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -17,7 +17,7 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self' data:",
-  `connect-src 'self' https://*.flutterwave.com https://vercel.com/api/blob https://vercel.com/api/blob/${isDev ? " ws: wss:" : ""}`,
+  `connect-src 'self' https://*.flutterwave.com https://vercel.com/api/blob https://vercel.com/api/blob/${isDev ? " ws: wss:" : ""}${extraConnect}`,
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "object-src 'none'",
@@ -27,6 +27,9 @@ const contentSecurityPolicy = [
   "manifest-src 'self'",
   ...((process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https:") ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
+const contentSecurityPolicy = csp();
+// The outside camera check, when its keys are set, streams from the /verify page only.
+const camera = process.env.REKOGNITION_REGION?.trim().replace(/[^a-z0-9-]/g, "");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -61,6 +64,7 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
         ],
       },
+      ...(camera ? [{ source: "/verify", headers: [{ key: "Content-Security-Policy", value: csp(` wss://streaming-rekognition.${camera}.amazonaws.com https://streaming-rekognition.${camera}.amazonaws.com https://cdn.liveness.rekognition.amazonaws.com`) }] }] : []),
       {
         // Pictures inside newsletters are loaded by other sites' mail pages.
         source: "/media/(.*)",

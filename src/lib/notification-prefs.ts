@@ -138,6 +138,8 @@ export const TYPE_CATEGORIES: Readonly<Record<string, CategoryKey>> = {
   // account — access, identity, security
   "account.reinstated": "account",
   "account.admin": "account",
+  "file.infected": "account",
+  "payout.bank_changed": "payments",
   "verification.identity": "account",
   "verification.qualification": "account",
   "verification.decided": "account",

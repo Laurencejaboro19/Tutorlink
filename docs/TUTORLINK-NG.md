@@ -33,11 +33,28 @@ Admin bootstrap: `ADMIN_BOOTSTRAP_EMAIL` becomes Super Admin on first sign-in.
 
 ## Things that need an outside account
 
-- **Automated identity checks.** The camera check records frames while the person follows
-  a random movement sequence and runs basic light/blur checks. It does not prove liveness
-  or match a NIN against NIMC. A person decides every case in `/admin/verification`.
-  To automate, sign up with a provider (Smile ID, Dojah, Youverify or Prembly), then
-  implement its client in `src/server/identity-provider.ts` and set `IDENTITY_PROVIDER`.
+The page `/admin/services` shows the state of each one and has a Try it button and a switch.
+Every service is off until its keys are in the deployment settings AND it is switched on.
+Code: `src/server/services.ts` (what exists, on or off, call log), `src/server/providers/`.
+
+| Service | Company | Settings names | Until then |
+|---|---|---|---|
+| Phone codes | Termii | `TERMII_API_KEY`, `TERMII_SENDER_ID`, `TERMII_BASE_URL` (`TERMII_CHANNEL`, default dnd) | Staff call the number |
+| Phone codes | or Dojah | `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_SENDER_ID` | |
+| NIN check, face match | Dojah | `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` (`DOJAH_ENV=sandbox` for practice) | Staff compare by eye |
+| Live-person check | AWS Rekognition | `REKOGNITION_REGION`, `REKOGNITION_ACCESS_KEY_ID`, `REKOGNITION_SECRET_ACCESS_KEY` | Our camera step, judged by staff |
+| Live-person check | or Dojah | the same Dojah keys | |
+| Virus scan | Cloudmersive | `CLOUDMERSIVE_API_KEY` | Files that can run programs are refused; no scan |
+| Bulk email | Resend | `RESEND_API_KEY`, `NEWSLETTER_FROM`, `RESEND_WEBHOOK_SECRET` (webhook `/api/webhooks/email`, events delivered, bounced, complained) | The mailbox, in small numbers |
+| Payouts | Flutterwave | `PAYOUTS_ENABLED=true`, and `PAYOUTS_PROXY_URL` because transfers need a fixed server address | Finance pays by bank and records the reference |
+
+- The AWS user needs `rekognition:CreateFaceLivenessSession`, `rekognition:GetFaceLivenessSessionResults`,
+  `rekognition:StartFaceLivenessSession`, `rekognition:CompareFaces` and `sts:GetFederationToken`.
+  `REKOGNITION_REGION` is read when the site is built (it opens the page's security policy), so redeploy after setting it.
+- Automatic identity checks only accept the identity step on a full pass (live person, face matches the ID
+  photo and the national record, same name, number not used elsewhere, 18 or older). Everything else goes to a
+  person with the results. They never reject anybody and never give final approval.
+- `ADMIN_INVITES="email:role"` makes a waiting admin invitation at the next release. It is honoured once, for a confirmed email.
 - **Off-site backups.** The database is on Neon through Vercel. Neon keeps point-in-time
   history for a limited window depending on the plan. For a separate copy, schedule
   `pg_dump` to storage you control (for example a GitHub Action with the database URL as a

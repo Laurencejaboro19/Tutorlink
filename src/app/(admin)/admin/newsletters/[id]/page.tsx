@@ -69,7 +69,7 @@ export default async function NewsletterPage({ params }: PageProps<"/admin/newsl
         <section className="mb-6">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Recipients" value={s.total} hint={s.waiting ? `${s.waiting} still waiting` : s.skipped ? `${s.skipped} skipped` : "All done"} />
-            <Stat label="Handed to mail" value={s.sent} hint="Accepted by the mail service" tone="brand" />
+            <Stat label="Handed to mail" value={s.sent} hint={s.delivered ? `${s.delivered} confirmed delivered` : "Accepted by the mail service"} tone="brand" />
             <Stat label="Failed" value={s.failed} hint={s.complained ? `${s.complained} marked as spam` : "After retries"} />
             <Stat label="Unsubscribed" value={s.unsubscribed} hint={pct(s.unsubscribed, s.sent)} />
             <Stat label="Opened" value={pct(s.opened, s.sent)} hint={`${s.opened} people. Mail apps hide some opens and invent others.`} />

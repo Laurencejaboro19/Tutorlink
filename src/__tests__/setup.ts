@@ -50,6 +50,8 @@ const NON_REFERENCE_TABLES = [
   "admin_notes",
   "admin_permission_overrides",
   "admin_invites",
+  "service_calls",
+  "phone_codes",
   "premium_code_redemptions",
   "premium_codes",
   "audit_logs",

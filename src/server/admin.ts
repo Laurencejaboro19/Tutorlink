@@ -1125,6 +1125,15 @@ export const settingDescriptions: Record<SettingKey, string> = {
   "emergency.registrations_closed": "Emergency: stop new account registrations.",
   "emergency.maintenance_mode": "Emergency: show a maintenance notice and block changes for everyone except admins.",
   "emergency.maintenance_message": "Message shown during maintenance mode.",
+  "service.sms_on": "Text message codes. Switch it from Outside services, once its keys are in place.",
+  "service.identity_on": "NIN check and face match. Switch it from Outside services.",
+  "service.liveness_on": "Automatic live-person check. Switch it from Outside services.",
+  "service.scan_on": "Virus scanning. Switch it from Outside services.",
+  "sms.daily_cap": "Most text messages sent in any 24 hours.",
+  "identity.liveness_min": "Live-person score, out of 100, that counts as a pass.",
+  "identity.face_min": "Face match score, out of 100, that counts as a pass.",
+  "identity.auto_accept": "Accept the identity step when every automatic check passes. Final approval stays with staff either way.",
+  "scan.max_mb": "Biggest file, in MB, sent to the virus scanner.",
   "emergency.disabled_features": "Emergency: comma-separated features to switch off (bookings, challenges, messaging, referrals, uploads).",
 };
 

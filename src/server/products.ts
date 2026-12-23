@@ -15,6 +15,7 @@ import { requirePermission, type AdminActor } from "./admin";
 import { removeMedia, saveMedia } from "./media";
 import { entitlement, getActivePlan } from "./plans";
 import { discardPendingFiles, listFiles, nextVersion } from "./product-files";
+import { assertScanned } from "./scanning";
 
 /**
  * The educational marketplace: what tutors sell and how it gets on sale.
@@ -246,6 +247,7 @@ export async function deleteProduct(userId: string, id: string) {
 /** Puts the next version on the shelf: details, files and a line of history together. */
 export async function releaseVersion(tx: Tx, p: Product, by: string, notes: string) {
   const v = nextVersion(p);
+  await assertScanned(tx, p.id, v);
   const { notes: revisionNotes, ...details } = p.revision ?? { ...detailsOf(p), notes: "" };
   await tx.update(products).set({ ...detailColumns(details), revision: null, revisionStatus: null, liveVersion: v, status: "published", publishedAt: p.publishedAt ?? new Date(), reviewNote: null, updatedAt: new Date() }).where(eq(products.id, p.id));
   await tx.insert(productVersions).values({ productId: p.id, version: v, notes: notes || revisionNotes, publishedBy: by });

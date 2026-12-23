@@ -739,6 +739,7 @@ export const tutorBankAccounts = pgTable("tutor_bank_accounts", {
   accountNumberEnc: text("account_number_enc").notNull(), // AES-GCM encrypted
   accountLast4: varchar("account_last4", { length: 4 }).notNull(),
   accountName: varchar("account_name", { length: 120 }).notNull(),
+  nameCheckedAt: timestamp("name_checked_at", { withTimezone: true }), // the bank itself gave this name for this number
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -754,6 +755,8 @@ export const payouts = pgTable("payouts", {
   providerRef: varchar("provider_ref", { length: 80 }),
   providerPayload: jsonb("provider_payload"),
   failureReason: text("failure_reason"),
+  method: varchar("method", { length: 8 }).$type<"transfer" | "manual">().notNull().default("transfer"),
+  manualRef: varchar("manual_ref", { length: 80 }), // the bank's own reference when staff paid it by hand
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -1037,6 +1040,9 @@ export const documentKindEnum = pgEnum("document_kind", ["identity", "qualificat
  * - avatar / profile_photo: images the user chose to show publicly, served through
  *   /api/images/[id] while the owner's account is active. See server/profile-images.ts.
  */
+/** What the virus scanner said. "off" means no scanner was connected when the file came in. */
+export type ScanStatus = "off" | "waiting" | "clean" | "infected" | "too_big" | "failed";
+
 export const documents = pgTable(
   "documents",
   {
@@ -1051,6 +1057,8 @@ export const documents = pgTable(
     contentType: varchar("content_type", { length: 100 }).notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     checksumSha256: varchar("checksum_sha256", { length: 64 }),
+    scanStatus: varchar("scan_status", { length: 8 }).$type<ScanStatus>().notNull().default("off"),
+    scanAttempts: integer("scan_attempts").notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1195,6 +1203,39 @@ export const adminInvites = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("admin_invites_open_idx").on(t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`), index("admin_invites_email_idx").on(t.email)],
+);
+
+/** One line per call to an outside service: enough to see whether it works, never what was sent. */
+export const serviceCalls = pgTable(
+  "service_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    service: varchar("service", { length: 16 }).notNull(),
+    provider: varchar("provider", { length: 20 }).notNull(),
+    what: varchar("what", { length: 30 }).notNull(),
+    ok: boolean("ok").notNull(),
+    note: varchar("note", { length: 160 }), // the reason it failed, in plain words
+    ms: integer("ms").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("service_calls_idx").on(t.service, t.createdAt)],
+);
+
+/** Codes sent by text message to confirm a phone number. Only a keyed hash of the code is kept. */
+export const phoneCodes = pgTable(
+  "phone_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    provider: varchar("provider", { length: 20 }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("phone_codes_user_idx").on(t.userId, t.createdAt)],
 );
 
 /** Internal admin notes on a user. Append-only; never shown to the user. */
@@ -1370,6 +1411,8 @@ export const verificationRequests = pgTable(
     livenessEvidence: jsonb("liveness_evidence"), // step timeline and capture signals (no biometric template)
     faceMatchStatus: varchar("face_match_status", { length: 20 }).notNull().default("not_run"), // not_run | reviewer_match | reviewer_mismatch | provider_match | provider_mismatch
     faceMatchScore: numeric("face_match_score", { precision: 5, scale: 2 }),
+    checkAttempts: integer("check_attempts").notNull().default(0), // tries at the outside identity service
+    checkDueAt: timestamp("check_due_at", { withTimezone: true }), // when to try next; null when there is nothing to run
     consentVersion: varchar("consent_version", { length: 20 }),
     consentAt: timestamp("consent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1967,6 +2010,7 @@ export const newsletterRecipients = pgTable(
     error: varchar("error", { length: 300 }),
     providerId: varchar("provider_id", { length: 120 }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }), // the receiving mail server took it (bulk mail service only)
     openedAt: timestamp("opened_at", { withTimezone: true }),
     clickedAt: timestamp("clicked_at", { withTimezone: true }),
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
@@ -2104,6 +2148,9 @@ export const productFiles = pgTable(
     addedIn: integer("added_in").notNull(),
     removedIn: integer("removed_in"),
     sortOrder: integer("sort_order").notNull().default(0),
+    scanStatus: varchar("scan_status", { length: 8 }).$type<ScanStatus>().notNull().default("off"),
+    scanAttempts: integer("scan_attempts").notNull().default(0),
+    scannedAt: when("scanned_at"),
     uploadedBy: uuid("uploaded_by").notNull(),
     createdAt: when("created_at").notNull().defaultNow(),
   },

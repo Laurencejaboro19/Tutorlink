@@ -1,6 +1,6 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { emailSuppressions, newsletterCampaigns, newsletterLinks, newsletterRecipients, newsletterSubscriptions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -318,6 +318,11 @@ export async function flushNewsletters({ now = new Date(), send = sendEmail, con
   return out;
 }
 
+/** The receiving mail server accepted it. Never turns a bounce that was already reported back into a delivery. */
+export async function recordDelivered(providerId: string) {
+  await db.update(newsletterRecipients).set({ deliveredAt: new Date() }).where(and(eq(newsletterRecipients.providerId, providerId), eq(newsletterRecipients.status, "sent"), isNull(newsletterRecipients.deliveredAt)));
+}
+
 /** Bounce and complaint reports from the mail service, matched by its message id or the address. */
 export async function recordProviderEvent(e: { type: "bounced" | "complained"; providerId: string | null; email: string | null; detail: string }) {
   const row = e.providerId ? await db.query.newsletterRecipients.findFirst({ where: eq(newsletterRecipients.providerId, e.providerId) }) : null;
@@ -337,6 +342,7 @@ const statsSelect = {
   total: count(),
   sent: sql<number>`count(*) filter (where ${newsletterRecipients.sentAt} is not null and ${newsletterRecipients.status} not in ('bounced', 'complained'))::int`,
   failed: sql<number>`count(*) filter (where ${newsletterRecipients.status} in ('failed', 'bounced'))::int`,
+  delivered: sql<number>`count(*) filter (where ${newsletterRecipients.deliveredAt} is not null and ${newsletterRecipients.status} not in ('bounced', 'complained'))::int`,
   waiting: sql<number>`count(*) filter (where ${newsletterRecipients.status} in ('queued', 'sending'))::int`,
   skipped: sql<number>`count(*) filter (where ${newsletterRecipients.status} = 'skipped')::int`,
   opened: sql<number>`count(${newsletterRecipients.openedAt})::int`,
