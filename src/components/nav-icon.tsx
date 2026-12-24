@@ -1,3 +1,5 @@
+import { cn } from "./ui";
+
 /** Line icons for the menus, drawn on a 24 by 24 grid. */
 const P: Record<string, string> = {
   home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
@@ -45,7 +47,7 @@ const P: Record<string, string> = {
 
 export function NavIcon({ name, size = 20, className }: { name: string; size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn("shrink-0", className)}>
       <path d={P[name] ?? P.star} />
     </svg>
   );

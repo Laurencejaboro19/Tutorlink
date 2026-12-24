@@ -17,7 +17,7 @@ async function main() {
     const a = ACCOUNTS[role];
     const [u] = await db
       .insert(users)
-      .values({ ...base, email: emailOf(role), fullName: a.name, displayName: a.name.split(" ")[0], isStudent: !!a.student, isTutor: !!a.tutor, isGuardian: !!a.guardian, adminRole: a.admin ?? null, onboardingStep: "complete", phone: "+2348031234567", ...(a.admin ? { mfaSecret: encryptSecret(TOTP_SECRET), mfaEnabledAt: new Date() } : {}) })
+      .values({ ...base, email: emailOf(role), fullName: a.name, displayName: a.name.split(" ")[0], isStudent: !!a.student, isTutor: !!a.tutor, isGuardian: !!a.guardian, adminRole: a.admin ?? null, onboardingStep: "complete", avatarUrl: role === "both" ? "/globe.svg" : null, phone: "+2348031234567", ...(a.admin ? { mfaSecret: encryptSecret(TOTP_SECRET), mfaEnabledAt: new Date() } : {}) })
       .returning();
     if (a.tutor) await db.insert(tutorProfiles).values({ userId: u.id });
     const until = new Date(Date.now() + 30 * 86_400_000);

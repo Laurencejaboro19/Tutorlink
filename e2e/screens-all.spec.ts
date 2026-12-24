@@ -15,7 +15,7 @@ for (const part of [0, 1, 2, 3]) {
       const { page, context } = await as(browser, r.startsWith("/admin") || r.startsWith("/publishing") ? "super" : /^\/tutor(\/|$)/.test(r) ? "tutor" : "both", { width: 320, height: 640 });
       const status = (await page.goto(r))?.status() ?? 0;
       // Phones use different fonts, some wider than ours. The page has to have that much room to spare.
-      await page.addStyleTag({ content: "* { letter-spacing: 0.7px !important }" });
+      await page.addStyleTag({ content: "* { font-family: DejaVu Sans, Verdana !important; letter-spacing: 0.3px !important }" });
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (status >= 400 || over > 0) wrong.push(`${r}: ${status >= 400 ? `error ${status}` : `${over}px too wide`}`);
       await context.close();

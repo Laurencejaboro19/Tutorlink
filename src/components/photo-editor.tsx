@@ -74,7 +74,7 @@ export function PhotoEditor({ name, avatarUrl }: { name: string; avatarUrl: stri
       )}
       <div className="flex flex-wrap items-center gap-5">
         <Avatar name={name} src={avatarUrl} size={96} className="shrink-0" />
-        <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+        <div className="flex min-w-[9.5rem] flex-1 flex-wrap gap-2">
           <label className={buttonClass("primary", "md", "cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500")}>
             {avatarUrl ? "Change photo" : "Add a photo"}
             <input
