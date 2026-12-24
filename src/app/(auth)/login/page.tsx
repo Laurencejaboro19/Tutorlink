@@ -2,15 +2,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Alert } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { homeHref } from "@/lib/brand";
+import { safeRedirectPath } from "@/lib/validation";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const user = await getCurrentUser();
-  if (user) redirect(user.onboardingStep === "complete" ? "/dashboard" : "/onboarding");
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? sp.next : "";
+  if (user) redirect(user.onboardingStep === "complete" ? (safeRedirectPath(next) ?? homeHref(user)) : "/onboarding");
   return (
     <>
       <h1 className="text-2xl font-bold text-ink-900">Welcome back</h1>

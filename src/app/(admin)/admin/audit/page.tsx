@@ -18,7 +18,7 @@ const TARGET_HREF: Record<string, (id: string) => string> = {
 };
 
 export default async function AdminAuditPage({ searchParams }: PageProps<"/admin/audit">) {
-  await requireAdmin();
+  await requireAdmin("audit.view");
   const sp = await searchParams;
   const f = { actor: str(sp, "actor"), action: str(sp, "action"), targetType: str(sp, "targetType"), targetId: str(sp, "targetId"), from: str(sp, "from"), to: str(sp, "to") };
   const [data, types] = await Promise.all([listAudit({ ...f, page: pageNum(sp) }), listAuditTargetTypes()]);

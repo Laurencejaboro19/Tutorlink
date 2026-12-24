@@ -6,16 +6,17 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { referralCodes, referrals, tutorProfiles, users } from "@/db/schema";
-import { acceptInvite } from "@/db/invites";
+import { acceptInvite, finishAdminSetup } from "@/db/invites";
 import { audit } from "@/lib/audit";
 import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroyOtherSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, verifyPassword } from "@/lib/auth";
 import { appUrl, sendEmail } from "@/lib/email";
-import { APP_NAME, supportContactText } from "@/lib/brand";
+import { APP_NAME, homeHref, supportContactText } from "@/lib/brand";
 import { escapeHtml } from "@/lib/email-templates";
 import { notify } from "@/lib/notify";
 import { ADMIN_ROLE_LABELS } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
 import { syncVerification } from "@/server/access";
+import { assertAnotherSuperAdmin } from "@/server/admin";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema, safeRedirectPath } from "@/lib/validation";
 import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
@@ -134,8 +135,10 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
     await audit({ actorId: user.id, action: "admin.bootstrap_promoted", targetType: "user", targetId: user.id, ip });
   } else if (user.emailVerifiedAt && !user.adminRole) await takeUpInvite(user.id);
   await audit({ actorId: user.id, action: "auth.login", targetType: "user", targetId: user.id, ip });
-  const safeNext = safeRedirectPath(next);
-  return succeed({ redirectTo: user.onboardingStep !== "complete" ? "/onboarding" : (safeNext ?? "/dashboard") });
+  await finishAdminSetup(db, user.id);
+  // Read again: signing in may just have granted admin access.
+  const now = (await db.query.users.findFirst({ where: eq(users.id, user.id) })) ?? user;
+  return succeed({ redirectTo: now.onboardingStep !== "complete" ? "/onboarding" : (safeRedirectPath(next) ?? homeHref(now)) });
 }
 
 export async function logoutAction() {
@@ -179,6 +182,7 @@ export async function verifyEmailToken(token: string): Promise<{ ok: boolean; me
     await audit({ actorId: userId, action: "auth.email_verified", targetType: "user", targetId: userId }, tx);
   });
   await takeUpInvite(userId);
+  await finishAdminSetup(db, userId);
   await onReferredUserVerified(userId);
   return { ok: true, message: "Email verified." };
 }
@@ -245,23 +249,29 @@ export async function deleteAccountAction(_prev: R, formData: FormData): Promise
   if (!(await rateLimit(`delete-acct:${user.id}`, 5, 900))) return fail("Too many attempts. Please wait 15 minutes and try again.");
   if (!(await verifyPassword(user.passwordHash, password))) return fail("Password is incorrect.");
   // Soft delete: financial history must be preserved; personal fields are minimised.
-  const images = await db.transaction(async (tx) => {
-    await tx
-      .update(users)
-      .set({
-        deletedAt: new Date(),
-        status: "deleted",
-        email: `deleted+${user.id}@tutorlink.invalid`,
-        fullName: "Deleted user",
-        displayName: null,
-        phone: null,
-        avatarUrl: null,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(users.id, user.id)));
-    if (user.isTutor) await tx.update(tutorProfiles).set({ isListed: false, updatedAt: new Date() }).where(eq(tutorProfiles.userId, user.id));
-    return markProfileImagesDeleted(user.id, tx);
-  });
+  let images: Awaited<ReturnType<typeof markProfileImagesDeleted>>;
+  try {
+    images = await db.transaction(async (tx) => {
+      if (user.adminRole === "super") await assertAnotherSuperAdmin(tx, user.id);
+      await tx
+        .update(users)
+        .set({
+          deletedAt: new Date(),
+          status: "deleted",
+          email: `deleted+${user.id}@tutorlink.invalid`,
+          fullName: "Deleted user",
+          displayName: null,
+          phone: null,
+          avatarUrl: null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(users.id, user.id)));
+      if (user.isTutor) await tx.update(tutorProfiles).set({ isListed: false, updatedAt: new Date() }).where(eq(tutorProfiles.userId, user.id));
+      return markProfileImagesDeleted(user.id, tx);
+    });
+  } catch (e) {
+    return toActionError(e);
+  }
   await removeStoredImages(images);
   await audit({ actorId: user.id, action: "account.deleted", targetType: "user", targetId: user.id });
   await destroySession();

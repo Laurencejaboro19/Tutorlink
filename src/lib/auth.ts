@@ -8,7 +8,10 @@ import { cache } from "react";
 import { db } from "@/db";
 import { adminPermissionOverrides, oneTimeTokens, sessions, users } from "@/db/schema";
 import { effectivePermissions, STEP_UP_PERMISSIONS, type AdminRole, type Permission } from "./permissions";
+import { homeHref } from "./brand";
+import { PATH_HEADER } from "./request-path";
 import { getSetting } from "./settings";
+import { safeRedirectPath } from "./validation";
 
 export const SESSION_COOKIE = "tl_session";
 const SESSION_DAYS = 30;
@@ -125,9 +128,17 @@ export class AuthError extends Error {
   }
 }
 
+/** The page being asked for, so signing in can lead back to it. Null outside the signed-in areas. */
+export async function requestedPath() {
+  return safeRedirectPath((await headers()).get(PATH_HEADER));
+}
+
 export async function requireUser(opts: { allowIncompleteOnboarding?: boolean } = {}) {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    const path = await requestedPath();
+    redirect(path ? `/login?next=${encodeURIComponent(path)}` : "/login");
+  }
   if (!opts.allowIncompleteOnboarding && user.onboardingStep !== "complete") redirect("/onboarding");
   return user;
 }
@@ -166,6 +177,11 @@ export async function adminMfaState(user: CurrentUser, session: CurrentSession):
   return session.mfaVerifiedAt ? "ok" : "verify";
 }
 
+/** The two-step page, remembering where the admin was going. */
+export async function twoStepHref(state: "setup" | "verify", fallback: string) {
+  return `/security/two-step?${state === "setup" ? "setup=1&" : ""}next=${encodeURIComponent((await requestedPath()) ?? fallback)}`;
+}
+
 /**
  * Page guard for the admin area. `need` is a permission (or list, any-of). With no `need`,
  * any admin role may enter. Two-step sign-in is enforced here for every admin page.
@@ -173,10 +189,9 @@ export async function adminMfaState(user: CurrentUser, session: CurrentSession):
 export async function requireAdmin(need?: Permission | Permission[]): Promise<AdminUser> {
   const user = await requireUser();
   const current = await getCurrentSession();
-  if (!user.adminRole || !current) redirect("/");
+  if (!user.adminRole || !current) redirect(homeHref(user));
   const mfa = await adminMfaState(user, current.session);
-  if (mfa === "setup") redirect("/security/two-step?setup=1");
-  if (mfa === "verify") redirect("/security/two-step?next=/admin");
+  if (mfa !== "ok") redirect(await twoStepHref(mfa, "/admin"));
   const permissions = await loadAdminPermissions(user.id, user.adminRole);
   const needs = need === undefined ? [] : Array.isArray(need) ? need : [need];
   if (needs.length && !needs.some((p) => permissions.has(p))) redirect("/admin?denied=1");

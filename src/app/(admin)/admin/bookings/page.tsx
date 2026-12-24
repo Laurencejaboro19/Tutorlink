@@ -10,7 +10,7 @@ export const metadata = { title: "Bookings · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminBookingsPage({ searchParams }: PageProps<"/admin/bookings">) {
-  await requireAdmin();
+  await requireAdmin(["bookings.oversee", "bookings.notes"]);
   const sp = await searchParams;
   const f = { status: str(sp, "status"), from: str(sp, "from"), to: str(sp, "to"), tutor: str(sp, "tutor"), student: str(sp, "student") };
   const data = await listBookings({ ...f, page: pageNum(sp) });

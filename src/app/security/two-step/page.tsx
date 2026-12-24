@@ -15,7 +15,7 @@ export default async function TwoStepPage({ searchParams }: PageProps<"/security
   const user = await requireUser({ allowIncompleteOnboarding: true });
   const current = await getCurrentSession();
   const sp = await searchParams;
-  const next = safeRedirectPath(typeof sp.next === "string" ? sp.next : null) ?? "/admin";
+  const next = safeRedirectPath(typeof sp.next === "string" ? sp.next : null) ?? (user.adminRole ? "/admin" : "/account");
   const required = Boolean(user.adminRole) && (await getSetting("security.admin_mfa_required"));
   const enabled = Boolean(user.mfaEnabledAt);
   const verified = Boolean(current?.session.mfaVerifiedAt);
@@ -76,7 +76,7 @@ export default async function TwoStepPage({ searchParams }: PageProps<"/security
                   </li>
                   <li>Type the 6-digit code the app shows to finish.</li>
                 </ol>
-                <SetupTwoStep />
+                <SetupTwoStep next={next} />
               </div>
             </Card>
           ) : (

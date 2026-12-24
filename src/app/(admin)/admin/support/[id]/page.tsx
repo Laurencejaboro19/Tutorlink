@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
+import { orNotFound } from "@/lib/or-not-found";
 import { formatDateTime } from "@/lib/time";
 import { auditTrailFor } from "@/server/admin";
 import { TICKET_CATEGORIES, staffTicket } from "@/server/support";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function StaffTicketPage({ params }: PageProps<"/admin/support/[id]">) {
   const admin = await requireAdmin("support.handle");
   const { id } = await params;
-  const t = await staffTicket(admin, id);
+  const t = await orNotFound(staffTicket(admin, id));
   const trail = await auditTrailFor("ticket", id);
   return (
     <>

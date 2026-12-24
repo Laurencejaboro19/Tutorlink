@@ -3,15 +3,16 @@ import type { ReactNode } from "react";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, publishingStaff } from "@/db/schema";
-import { getCurrentUser, type CurrentUser } from "@/lib/auth";
+import { getCurrentUser, loadAdminPermissions, type CurrentUser } from "@/lib/auth";
 import { APP_NAME, homeHref } from "@/lib/brand";
 import { maintenanceState } from "@/lib/features";
-import { effectivePermissions, type Permission } from "@/lib/permissions";
+import { ADMIN_ROLE_LABELS, type Permission } from "@/lib/permissions";
 import { logoutAction } from "@/server/auth-actions";
 import { currentMoments } from "@/server/moments";
 import { MomentLines } from "./moment";
 import { Motif } from "./moment-art";
-import { MobileNav, NavLink } from "./nav-client";
+import { NavLink } from "./nav-client";
+import { DrawerSignIn, NavDrawer, type DrawerGroup } from "./nav-drawer";
 import { ThemeSelector, ThemeSync, type ThemePref } from "./theme";
 import { Avatar, HomeLogo, buttonClass } from "./ui";
 
@@ -87,6 +88,34 @@ export function adminNavFor(perms: Set<Permission>): NavItem[] {
   return adminNav.filter((i) => !i.perm || (Array.isArray(i.perm) ? i.perm : [i.perm]).some((p) => perms.has(p)));
 }
 
+/** "Guardian · Tutor · Super Admin": the roles this account really holds. */
+export function roleSummary(user: Pick<CurrentUser, "isStudent" | "isTutor" | "isGuardian" | "adminRole">) {
+  return [user.isGuardian ? "Guardian" : user.isStudent && "Student", user.isTutor && "Tutor", user.adminRole && ADMIN_ROLE_LABELS[user.adminRole]].filter(Boolean).join(" · ") || "Member";
+}
+
+/** The menu for phones and tablets. Only what this person's roles and permissions can open. */
+function drawerGroups(user: CurrentUser | null, perms: Set<Permission>, publishing: boolean): DrawerGroup[] {
+  const items = (nav: NavItem[]) => nav.map(({ href, label, exact }) => ({ href, label, exact }));
+  return [
+    ...(user?.adminRole ? [{ label: "Admin", items: items(adminNavFor(perms)) }] : []),
+    ...(user?.isStudent ? [{ label: user.isGuardian ? "Family & learning" : "Learning", items: items(studentNav) }] : []),
+    ...(user?.isTutor ? [{ label: "Teaching", items: items(tutorNav) }] : []),
+    {
+      label: "Explore",
+      items: [
+        { href: "/tutors", label: "Find tutors" },
+        { href: "/courses", label: "Courses & skills" },
+        { href: "/materials", label: "Study materials" },
+        { href: "/originals", label: "TutorLink Originals" },
+        { href: "/challenges", label: "Daily challenges" },
+        { href: "/leaderboard", label: "Leaderboard" },
+        { href: "/pricing", label: "For tutors" },
+      ],
+    },
+    ...(user ? [{ label: "Account", items: [{ href: "/account", label: "Account settings" }, { href: "/notifications", label: "Notifications" }, { href: "/support", label: "Help & support" }, ...(publishing && !user.adminRole ? [{ href: "/publishing", label: "Publishing" }] : [])] }] : []),
+  ];
+}
+
 async function unreadCount(userId: string) {
   const [{ n }] = await db
     .select({ n: count() })
@@ -96,12 +125,12 @@ async function unreadCount(userId: string) {
 }
 
 export async function AppHeader({ user }: { user: CurrentUser | null }) {
-  const [unread, maint, { primary: moment }, publishing] = await Promise.all([user ? unreadCount(user.id) : 0, maintenanceState(), currentMoments(), user ? db.$count(publishingStaff, eq(publishingStaff.userId, user.id)) : 0]);
+  const [unread, maint, { primary: moment }, publishing, perms] = await Promise.all([user ? unreadCount(user.id) : 0, maintenanceState(), currentMoments(), user ? db.$count(publishingStaff, eq(publishingStaff.userId, user.id)) : 0, user?.adminRole ? loadAdminPermissions(user.id, user.adminRole) : new Set<Permission>()]);
   const workspaces = user
     ? [
         ...(user.isStudent ? [{ href: "/dashboard", label: "Student" }] : []),
         ...(user.isTutor ? [{ href: "/tutor", label: "Tutor" }] : []),
-        ...(user.adminRole ? [{ href: "/admin", label: "Admin" }] : []),
+        ...(user.adminRole ? [{ href: homeHref(user), label: "Admin" }] : []),
         ...(publishing && !user.adminRole ? [{ href: "/publishing", label: "Publishing" }] : []),
       ]
     : [];
@@ -141,7 +170,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
               <div className="hidden items-center gap-2 xl:flex">
                 {workspaces.length > 1 &&
                   workspaces.map((w) => (
-                    <NavLink key={w.href} href={w.href}>
+                    <NavLink key={w.href} href={w.href} under={w.label === "Admin" ? "/admin" : undefined}>
                       {w.label}
                     </NavLink>
                   ))}
@@ -164,30 +193,33 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
               </Link>
             </div>
           )}
-          <MobileNav
-            signedIn={!!user}
-            items={[
-              { href: "/tutors", label: "Find tutors" },
-              { href: "/courses", label: "Courses & skills" },
-              { href: "/materials", label: "Study materials" },
-              { href: "/originals", label: "TutorLink Originals" },
-              { href: "/challenges", label: "Daily challenges" },
-              { href: "/leaderboard", label: "Leaderboard" },
-              { href: "/pricing", label: "For tutors" },
-              ...(user
-                ? [
-                    ...(user.isStudent ? studentNav.map((i) => ({ ...i, label: `Student · ${i.label}` })) : []),
-                    ...(user.isTutor ? tutorNav.map((i) => ({ ...i, label: `Tutor · ${i.label}` })) : []),
-                    ...(user.adminRole ? adminNavFor(effectivePermissions(user.adminRole)).map((i) => ({ ...i, label: `Admin · ${i.label}` })) : []),
-                    ...(publishing && !user.adminRole ? [{ href: "/publishing", label: "Publishing" }] : []),
-                    { href: "/account", label: "Account settings" },
-                  ]
-                : [
-                    { href: "/login", label: "Sign in" },
-                    { href: "/register", label: "Create account" },
-                  ]),
-            ]}
-            logout={logoutAction}
+          {user?.adminRole && (
+            <Link href={homeHref(user)} className="inline-flex h-9 items-center rounded-full bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-800 xl:hidden">
+              Admin
+            </Link>
+          )}
+          {user ? (
+            <Link href="/account" aria-label="Your account" className="hidden rounded-full sm:block xl:hidden">
+              <Avatar name={user.fullName} src={user.avatarUrl} size={36} />
+            </Link>
+          ) : (
+            <Link href="/login" className={buttonClass("outline", "sm", "xl:hidden")}>
+              Sign in
+            </Link>
+          )}
+          <NavDrawer
+            className="xl:hidden"
+            user={user && { name: user.displayName ?? user.fullName, email: user.email, avatarUrl: user.avatarUrl, roles: roleSummary(user) }}
+            groups={drawerGroups(user, perms, !!publishing)}
+            footer={
+              user ? (
+                <form action={logoutAction}>
+                  <button className={buttonClass("outline", "md", "w-full")}>Sign out</button>
+                </form>
+              ) : (
+                <DrawerSignIn />
+              )
+            }
           />
         </div>
       </div>

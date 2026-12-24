@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { RoleSteps } from "@/components/verification";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
+import { orNotFound } from "@/lib/or-not-found";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { ACCESS_LABELS, ACCESS_TONES, ROLE_LABELS } from "@/server/access";
 import { confirmPhoneAction } from "@/server/verification-actions";
@@ -17,7 +18,7 @@ export default async function AccessPersonPage({ params }: PageProps<"/admin/ver
   const admin = await requireAdmin("verification.review");
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const { user, roles, history } = await accessDetail(admin, id);
+  const { user, roles, history } = await orNotFound(accessDetail(admin, id));
   const own = user.id === admin.id;
   return (
     <>

@@ -13,7 +13,7 @@ export const metadata = { title: "Rewards · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminRewardsPage({ searchParams }: PageProps<"/admin/rewards">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin("finance.rewards");
   const sp = await searchParams;
   const f = { status: str(sp, "status"), cycle: str(sp, "cycle"), tstatus: str(sp, "tstatus") };
   const [students, tutors, cycles] = await Promise.all([listStudentRewards({ status: f.status, cycle: f.cycle, page: pageNum(sp) }), listTutorRewards({ status: f.tstatus, page: 1 }), listCycles()]);

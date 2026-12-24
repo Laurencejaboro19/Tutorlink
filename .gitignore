@@ -48,3 +48,7 @@ next-env.d.ts
 
 # Copied from node_modules at build time (scripts/vision-assets.mjs)
 /public/vision/wasm/
+
+# Browser tests
+/test-results/
+/playwright-report/

@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, homeHref } from "@/lib/brand";
 import { RegisterForm } from "./register-form";
 
 export const metadata = { title: "Create your account" };
 
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
   const user = await getCurrentUser();
-  if (user) redirect(user.onboardingStep === "complete" ? "/dashboard" : "/onboarding");
+  if (user) redirect(user.onboardingStep === "complete" ? homeHref(user) : "/onboarding");
   const sp = await searchParams;
   const ref = typeof sp.ref === "string" ? sp.ref : "";
   const as = typeof sp.as === "string" ? sp.as : "";

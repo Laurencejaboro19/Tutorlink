@@ -332,6 +332,15 @@ dialog.tl-dialog { margin: auto; border: 0; border-radius: var(--radius-xl); bac
 dialog.tl-dialog[open] { animation: tl-pop 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 dialog.tl-dialog::backdrop { background: rgba(4, 18, 40, 0.55); animation: tl-fade 200ms ease-out both; }
 
+/* The phone and tablet menu: slides in from the right, over a dimmed page. */
+dialog.tl-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; border: 0; padding: 0; width: min(88vw, 22rem); height: 100dvh; max-width: none; max-height: none; background: var(--color-surface); color: var(--color-ink-900); box-shadow: var(--shadow-pop); }
+dialog.tl-drawer[open] { animation: tl-drawer-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+dialog.tl-drawer::backdrop { background: rgba(4, 18, 40, 0.55); animation: tl-fade 200ms ease-out both; }
+dialog.tl-drawer[data-closing] { animation: tl-drawer-out 200ms ease-in both; }
+dialog.tl-drawer[data-closing]::backdrop { opacity: 0; transition: opacity 200ms ease-in; animation: none; }
+@keyframes tl-drawer-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes tl-drawer-out { from { transform: none; } to { transform: translateX(100%); } }
+
 /* Achievement moment */
 @keyframes tl-badge-in { 0% { opacity: 0; transform: scale(0.3) rotate(-25deg); } 60% { opacity: 1; transform: scale(1.12) rotate(4deg); } 100% { transform: none; } }
 @keyframes tl-confetti { 0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); } 100% { opacity: 0; transform: translate3d(var(--x), var(--y), 0) rotate(540deg); } }

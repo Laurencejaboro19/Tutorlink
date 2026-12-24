@@ -11,7 +11,7 @@ export const metadata = { title: "Referrals & credits · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminReferralsPage({ searchParams }: PageProps<"/admin/referrals">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["content.moderate", "credits.adjust"]);
   const sp = await searchParams;
   const f = { flagged: str(sp, "flagged"), q: str(sp, "q") };
   const data = await listReferrals({ ...f, page: pageNum(sp) });

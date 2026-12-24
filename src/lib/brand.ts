@@ -32,8 +32,13 @@ export function supportContactText() {
   return SUPPORT_EMAIL ? `email ${SUPPORT_EMAIL}` : "use Help & support in the app";
 }
 
-/** Where the logo leads: a signed-in person's own dashboard, or the public home page. */
+/**
+ * Where signing in, the logo and the installed app lead: a person's own main workspace, or the
+ * public home page. Admins start in Admin (a Super Admin in the command centre); their student and
+ * tutor workspaces stay one tap away in the menu.
+ */
 export function homeHref(user: { isStudent: boolean; isTutor: boolean; adminRole?: string | null } | null | undefined) {
   if (!user) return "/";
-  return user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : user.adminRole ? "/admin" : "/";
+  if (user.adminRole) return user.adminRole === "super" ? "/admin/command" : "/admin";
+  return user.isStudent ? "/dashboard" : user.isTutor ? "/tutor" : "/";
 }

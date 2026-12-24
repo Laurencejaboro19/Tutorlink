@@ -10,7 +10,7 @@ import { QuickArchiveChallenge, QuickHideReview, QuickSuspend, ReportStatusForm 
 export const dynamic = "force-dynamic";
 
 export default async function AdminReportDetailPage({ params }: PageProps<"/admin/reports/[id]">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin("content.moderate");
   const { id } = await params;
   const d = await getReportDetail(id);
   if (!d) notFound();

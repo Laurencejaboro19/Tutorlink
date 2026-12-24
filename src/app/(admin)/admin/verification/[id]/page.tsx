@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
+import { orNotFound } from "@/lib/or-not-found";
 import { formatDateTime } from "@/lib/time";
 import { auditTrailFor } from "@/server/admin";
 import { ID_DOCUMENT_TYPES, STATUS_LABELS, STEP_LABELS, verificationCase, type CaptureCheck, type ChallengeStep, type IdDocumentType } from "@/server/verification";
@@ -17,7 +18,7 @@ const KIND_LABEL = { identity: "Identity check", guardianship: "Guardianship evi
 export default async function VerificationCasePage({ params }: PageProps<"/admin/verification/[id]">) {
   const admin = await requireAdmin("verification.review");
   const { id } = await params;
-  const c = await verificationCase(admin, id);
+  const c = await orNotFound(verificationCase(admin, id));
   const r = c.request;
   const checks = (Array.isArray(r.captureChecks) ? r.captureChecks : []) as CaptureCheck[];
   const steps = r.challengeSteps ?? [];

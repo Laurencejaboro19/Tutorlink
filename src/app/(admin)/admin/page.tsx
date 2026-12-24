@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Alert, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
+import type { Permission } from "@/lib/permissions";
 import { bookingsPerDay, overviewStats, recentAudit } from "@/server/admin";
 import { emailDeliveryStats } from "@/server/email-queue";
 import { humanize } from "./_components/labels";
@@ -59,16 +60,19 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/ad
   const viewer = await requireAdmin();
   const sp = await searchParams;
   const showMoney = viewer.permissions.has("analytics.view") || viewer.permissions.has("finance.payments");
-  const [s, perDay, trail, email] = await Promise.all([overviewStats(), bookingsPerDay(14), recentAudit(10), emailDeliveryStats(7)]);
-  const queue: { label: string; n: number; href: string }[] = [
-    { label: "Identity reviews", n: s.tutors.identityPending, href: "/admin/tutors" },
-    { label: "Qualification reviews", n: s.tutors.qualificationPending, href: "/admin/tutors" },
-    { label: "Challenges in review", n: s.challengesInReview, href: "/admin/challenges" },
-    { label: "Open reports", n: s.openReports, href: "/admin/reports" },
-    { label: "Refunds requested", n: s.refundsRequested, href: "/admin/payments/refunds" },
-    { label: "Payouts requested", n: s.payoutsRequested, href: "/admin/payments/payouts?status=requested" },
-    { label: "Rewards pending", n: s.rewardsPending, href: "/admin/rewards" },
-  ];
+  const may = (...need: Permission[]) => need.some((p) => viewer.permissions.has(p));
+  const seesAudit = may("audit.view");
+  const [s, perDay, trail, email] = await Promise.all([overviewStats(), bookingsPerDay(14), seesAudit ? recentAudit(10) : [], emailDeliveryStats(7)]);
+  // Only the queues this admin can open.
+  const queue = [
+    { label: "Identity reviews", n: s.tutors.identityPending, href: "/admin/tutors", show: may("verification.review") },
+    { label: "Qualification reviews", n: s.tutors.qualificationPending, href: "/admin/tutors", show: may("verification.review") },
+    { label: "Challenges in review", n: s.challengesInReview, href: "/admin/challenges", show: may("content.moderate", "challenges.manage") },
+    { label: "Open reports", n: s.openReports, href: "/admin/reports", show: may("content.moderate") },
+    { label: "Refunds requested", n: s.refundsRequested, href: "/admin/payments/refunds", show: may("finance.refunds") },
+    { label: "Payouts requested", n: s.payoutsRequested, href: "/admin/payments/payouts?status=requested", show: may("finance.payouts") },
+    { label: "Rewards pending", n: s.rewardsPending, href: "/admin/rewards", show: may("finance.rewards") },
+  ].filter((q) => q.show);
   return (
     <>
       <PageHeader title="Overview" description="Platform health at a glance. Numbers are live." />
@@ -93,6 +97,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/ad
         </Card>
         <Card>
           <CardHeader title="Work queue" description="Items waiting for a decision" />
+          {queue.length === 0 && <p className="px-5 pb-5 text-sm text-ink-500">Your access has no review queues.</p>}
           <ul className="divide-y divide-ink-100">
             {queue.map((q) => (
               <li key={q.label}>
@@ -180,7 +185,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/ad
         </div>
       </Card>
 
-      <Card className="mt-6">
+      {seesAudit && <Card className="mt-6">
         <CardHeader
           title="Recent audit entries"
           description="Last 10 actions"
@@ -191,7 +196,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/ad
           }
         />
         <AuditTrail rows={trail} />
-      </Card>
+      </Card>}
     </>
   );
 }

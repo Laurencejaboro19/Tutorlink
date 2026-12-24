@@ -6,7 +6,7 @@
     "dev": "npm run assets && next dev",
     "build": "npm run assets && next build",
     "start": "next start",
-    "lint": "eslint src --max-warnings=0",
+    "lint": "eslint src e2e --max-warnings=0",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx src/db/migrate.ts",
     "db:seed": "node --env-file-if-exists=.env.local --import tsx src/db/seed.ts",
@@ -14,6 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "vercel-build": "node scripts/vision-assets.mjs && tsx src/db/migrate.ts && tsx src/db/seed.ts && tsx src/db/impact.ts && next build",
+    "e2e:build": "node --import tsx e2e/build.ts",
+    "e2e": "tsx --require ./scripts/server-only-shim.cjs e2e/seed.ts && playwright test",
     "check": "npm run typecheck && npm run lint && npm test",
     "assets": "node scripts/vision-assets.mjs"
   },
@@ -40,6 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",

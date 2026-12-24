@@ -22,7 +22,7 @@ export function StartSetup() {
   );
 }
 
-export function SetupTwoStep() {
+export function SetupTwoStep({ next }: { next: string }) {
   // Own form state (not ActionForm): ActionForm refreshes the page on success, which would
   // unmount this component before the one-time recovery codes are shown.
   const [state, action, pending] = useActionState(confirmTwoStepSetupAction, null);
@@ -40,7 +40,7 @@ export function SetupTwoStep() {
         </ul>
         <div className="flex flex-wrap gap-2">
           <CopyButton text={codes.join("\n")} label="Copy codes" />
-          <ButtonLink href="/admin" variant="primary">I&apos;ve saved them — continue</ButtonLink>
+          <ButtonLink href={next} variant="primary">I&apos;ve saved them — continue</ButtonLink>
         </div>
       </div>
     );

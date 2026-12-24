@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "./index";
 import { adminInvites, auditLogs, users } from "./schema";
 import { isAdminRole, type AdminRole } from "../lib/permissions";
@@ -25,6 +25,17 @@ export async function acceptInvite(tx: Exec, userId: string): Promise<AdminRole 
   await tx.update(users).set({ adminRole: inv.role, updatedAt: new Date() }).where(eq(users.id, userId));
   await tx.insert(auditLogs).values({ actorId: inv.invitedBy, action: "admin.invite_accepted", targetType: "user", targetId: userId, before: { adminRole: null }, after: { adminRole: inv.role, source: inv.source, inviteId: inv.id } });
   return inv.role;
+}
+
+/**
+ * Someone who only works on the platform's team is not asked to become a student or a tutor first.
+ * Anyone with a learning or teaching role still finishes the normal setup.
+ */
+export async function finishAdminSetup(tx: Pick<Exec, "update">, userId: string) {
+  await tx
+    .update(users)
+    .set({ onboardingStep: "complete", updatedAt: new Date() })
+    .where(and(eq(users.id, userId), isNotNull(users.adminRole), isNotNull(users.emailVerifiedAt), eq(users.isStudent, false), eq(users.isTutor, false), ne(users.onboardingStep, "complete")));
 }
 
 /** ADMIN_INVITES="person@example.com:admin, other@example.com:verification" */

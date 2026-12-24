@@ -13,7 +13,7 @@ import { ForceUnlistForm, IdentityReviewForm, QualificationReviewForm } from "./
 export const dynamic = "force-dynamic";
 
 export default async function AdminTutorDetailPage({ params }: PageProps<"/admin/tutors/[id]">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin("verification.review");
   const { id } = await params;
   const d = await getTutorDetail(id);
   if (!d) notFound();

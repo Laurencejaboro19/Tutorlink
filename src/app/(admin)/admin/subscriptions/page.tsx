@@ -15,7 +15,7 @@ export const metadata = { title: "Subscriptions · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminSubscriptionsPage({ searchParams }: PageProps<"/admin/subscriptions">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["subscriptions.manage", "plans.configure"]);
   const sp = await searchParams;
   const f = { status: str(sp, "status"), plan: str(sp, "plan"), source: str(sp, "source"), q: str(sp, "q") };
   const [data, plans] = await Promise.all([listSubscriptions({ ...f, page: pageNum(sp) }), db.select().from(subscriptionPlans).orderBy(asc(subscriptionPlans.sortOrder))]);

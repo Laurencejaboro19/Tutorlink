@@ -12,7 +12,7 @@ export const metadata = { title: "Refunds · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminRefundsPage({ searchParams }: PageProps<"/admin/payments/refunds">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["finance.payments", "finance.refunds", "finance.payouts"]);
   const sp = await searchParams;
   const status = str(sp, "status");
   const valid = status && (refundStatusEnum.enumValues as readonly string[]).includes(status) ? (status as RefundStatus) : undefined;

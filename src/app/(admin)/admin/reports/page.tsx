@@ -10,7 +10,7 @@ export const metadata = { title: "Reports · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminReportsPage({ searchParams }: PageProps<"/admin/reports">) {
-  await requireAdmin();
+  await requireAdmin("content.moderate");
   const sp = await searchParams;
   const f = { status: str(sp, "status") ?? "open", type: str(sp, "type") };
   const data = await listReports({ ...f, page: pageNum(sp) });

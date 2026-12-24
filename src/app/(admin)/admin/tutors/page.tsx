@@ -8,7 +8,7 @@ export const metadata = { title: "Tutor verification · Admin" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminTutorsPage({ searchParams }: PageProps<"/admin/tutors">) {
-  await requireAdmin();
+  await requireAdmin("verification.review");
   const sp = await searchParams;
   const f = { status: str(sp, "status"), q: str(sp, "q") };
   const data = await listTutorQueue({ ...f, page: pageNum(sp) });

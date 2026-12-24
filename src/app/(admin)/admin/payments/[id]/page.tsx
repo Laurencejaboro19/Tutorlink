@@ -12,7 +12,7 @@ import { RefundActions, RetryWebhookButton, ReverifyButton } from "../payment-ac
 export const dynamic = "force-dynamic";
 
 export default async function AdminPaymentDetailPage({ params }: PageProps<"/admin/payments/[id]">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["finance.payments", "finance.refunds", "finance.payouts"]);
   const { id } = await params;
   const d = await getPaymentDetail(id);
   if (!d) notFound();

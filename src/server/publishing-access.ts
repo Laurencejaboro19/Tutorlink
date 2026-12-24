@@ -1,6 +1,6 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { adminMfaState, getCurrentSession, loadAdminPermissions, requireUser } from "@/lib/auth";
+import { adminMfaState, getCurrentSession, loadAdminPermissions, requireUser, twoStepHref } from "@/lib/auth";
 import type { AdminActor } from "./admin";
 import { capabilities, type Capabilities } from "./originals";
 
@@ -11,7 +11,10 @@ export async function requirePublishing(need?: keyof Capabilities): Promise<{ us
   const actor: AdminActor = { id: user.id, adminRole: user.adminRole, permissions: user.adminRole ? await loadAdminPermissions(user.id, user.adminRole) : undefined };
   const c = await capabilities(actor);
   if (!c.any) notFound();
-  if (user.adminRole && current && (await adminMfaState(user, current.session)) !== "ok") redirect("/security/two-step?next=/publishing");
+  if (user.adminRole && current) {
+    const mfa = await adminMfaState(user, current.session);
+    if (mfa !== "ok") redirect(await twoStepHref(mfa, "/publishing"));
+  }
   if (need && !c[need]) redirect("/publishing");
   return { user, actor, c };
 }

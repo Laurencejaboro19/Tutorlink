@@ -11,7 +11,7 @@ import { AdminCancelForm, InternalNoteForm, ResolveDisputeForm } from "./booking
 export const dynamic = "force-dynamic";
 
 export default async function AdminBookingDetailPage({ params }: PageProps<"/admin/bookings/[id]">) {
-  const viewer = await requireAdmin();
+  const viewer = await requireAdmin(["bookings.oversee", "bookings.notes"]);
   const { id } = await params;
   const d = await getBookingDetail(id);
   if (!d) notFound();

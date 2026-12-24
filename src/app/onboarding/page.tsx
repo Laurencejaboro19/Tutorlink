@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { HomeLogo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { homeHref } from "@/lib/brand";
 import { listStates, listSubjects } from "@/server/reference";
 import { logoutAction } from "@/server/auth-actions";
 import { LocationStep, ProfileStep, RoleStep, VerifyStep } from "./steps";
@@ -13,7 +14,7 @@ const STEPS = ["verify_email", "location", "role", "profile"] as const;
 export default async function OnboardingPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.onboardingStep === "complete") redirect(user.isGuardian && !user.isTutor ? "/dashboard/learners" : user.isStudent ? "/dashboard" : "/tutor");
+  if (user.onboardingStep === "complete") redirect(!user.adminRole && user.isGuardian && !user.isTutor ? "/dashboard/learners" : homeHref(user));
   const idx = STEPS.indexOf(user.onboardingStep as (typeof STEPS)[number]);
   const states = await listStates();
   const subjects = user.isTutor ? await listSubjects() : [];

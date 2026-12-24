@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db } from "@/db";
+import { db, type Tx } from "@/db";
+import { finishAdminSetup } from "@/db/invites";
 import {
   attempts,
   auditLogs,
@@ -286,6 +287,7 @@ export async function removeUser(actor: AdminActor, userId: string, reason: stri
     if (!u) throw new DomainError("User not found.");
     if (u.status === "deleted" || u.deletedAt) throw new DomainError("This account has already been removed.");
     if (u.adminRole && role !== "super") throw new DomainError("Only a super admin can remove another admin.");
+    if (u.adminRole === "super") await assertAnotherSuperAdmin(tx, userId);
     const [{ n: openBookings }] = await tx
       .select({ n: count() })
       .from(bookings)
@@ -362,6 +364,12 @@ export async function revokeUserSessions(actor: AdminActor, userId: string) {
   });
 }
 
+/** The platform must never be left without a Super Admin. Locks the Super Admin rows, so two cannot leave at once. */
+export async function assertAnotherSuperAdmin(tx: Tx, userId: string) {
+  const supers = await tx.select({ id: users.id, status: users.status }).from(users).where(and(eq(users.adminRole, "super"), isNull(users.deletedAt))).orderBy(users.id).for("update");
+  if (!supers.some((s) => s.id !== userId && s.status === "active")) throw new DomainError("This is the only Super Admin. Give someone else Super Admin access first.", "only_super_admin");
+}
+
 export async function setAdminRole(actor: AdminActor, userId: string, adminRole: AdminRole | null) {
   const role = requirePermission(actor, "admins.manage");
   if (userId === actor.id) throw new DomainError("You cannot change your own admin role.");
@@ -369,8 +377,10 @@ export async function setAdminRole(actor: AdminActor, userId: string, adminRole:
     const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!u) throw new DomainError("User not found.");
     if (u.adminRole === adminRole) throw new DomainError("The user already has that role.");
+    if (u.adminRole === "super") await assertAnotherSuperAdmin(tx, userId);
     await tx.update(users).set({ adminRole, updatedAt: new Date() }).where(eq(users.id, userId));
     await audit({ actorId: actor.id, actorRole: role, action: adminRole ? "admin.user.admin_granted" : "admin.user.admin_revoked", targetType: "user", targetId: userId, before: { adminRole: u.adminRole }, after: { adminRole } }, tx);
+    if (adminRole) await finishAdminSetup(tx, userId);
     if (adminRole) await notify({ userId, type: "account.admin", title: "Admin access granted", body: `You now have ${adminRole} admin access.`, href: "/admin", dedupeKey: `admin:grant:${userId}:${adminRole}:${Date.now()}` }, tx);
   });
 }
