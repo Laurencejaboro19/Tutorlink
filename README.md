@@ -50,6 +50,9 @@ The first account registered with `ADMIN_BOOTSTRAP_EMAIL` becomes a **super admi
 | `npm run typecheck` / `npm run lint` | Static checks |
 | `npm test` | Vitest integration tests against `tutorlink_test` |
 | `npm run check` | typecheck + lint + test |
+| `npm run e2e:build` then `npm run e2e` | Browser tests against a local database named `tutorlink_e2e` |
+
+Every push runs all of them (`.github/workflows/checks.yml`). The rules for changing this app safely are in `docs/SAFEGUARDS.md`.
 
 ## Environment variables
 

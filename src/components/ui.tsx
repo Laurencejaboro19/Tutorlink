@@ -153,7 +153,7 @@ export function CardHeader({ title, description, action }: { title: ReactNode; d
         <h2 className="text-base font-semibold break-words text-ink-900">{title}</h2>
         {description && <p className="mt-0.5 text-sm break-words text-ink-500">{description}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="max-w-full shrink-0">{action}</div>}
     </div>
   );
 }
@@ -166,7 +166,7 @@ export function PageHeader({ title, description, action, eyebrow }: { title: Rea
         <h1 className="text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-[15px] text-ink-500">{description}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="max-w-full shrink-0">{action}</div>}
     </div>
   );
 }

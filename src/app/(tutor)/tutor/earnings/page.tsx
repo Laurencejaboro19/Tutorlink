@@ -168,6 +168,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
               {months.length === 0 ? (
                 <p className="text-sm text-ink-500">No earnings recorded yet.</p>
               ) : (
+                <div className="overflow-x-auto">
                 <table className="tl-table">
                   <thead>
                     <tr>
@@ -191,6 +192,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
                     })}
                   </tbody>
                 </table>
+                </div>
               )}
             </div>
           </Card>
@@ -199,6 +201,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
           <Card>
             <CardHeader title="Your commission rate" description={`You are on ${currentPlan.name}: ${Number(currentPlan.commissionPct)}% of each session goes to TutorLink-NG.`} />
             <div className="px-5 pb-5">
+              <div className="overflow-x-auto">
               <table className="tl-table">
                 <thead>
                   <tr>
@@ -223,6 +226,7 @@ export default async function EarningsPage({ searchParams }: PageProps<"/tutor/e
                   })}
                 </tbody>
               </table>
+              </div>
               <p className="mt-3 text-xs text-ink-500">
                 The rate is locked when a student books, so changing plan never alters past sessions. Processing fees are absorbed on the platform side.{" "}
                 <Link href="/tutor/subscription" className="text-brand-600 underline-offset-2 hover:underline">

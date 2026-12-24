@@ -3,7 +3,7 @@
 Stack: Next.js 16 App Router (src/app), React 19, TypeScript strict, Tailwind v4 (tokens in src/app/globals.css),
 Drizzle ORM + node-postgres (src/db/schema.ts is the single source of truth), zod 4, vitest.
 Next 16 notes: `params`/`searchParams` are Promises (`await`). Use `PageProps<"/route">` / `RouteContext<"/api/x/[id]">` generated types.
-`proxy.ts` replaces middleware (we do NOT use it; auth is enforced in layouts/actions). No `cacheComponents`.
+`proxy.ts` only passes on the address being asked for (so sign-in can lead back to it). Auth is enforced in layouts and actions, never there. No `cacheComponents`.
 
 ## Where things live
 - `src/db/schema.ts`           tables + enums. Add columns only via `npm run db:generate` (new migration in /drizzle). Never edit old migrations.
