@@ -53,7 +53,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
     )}
     <MomentLines />
     <header className="sticky top-0 z-40 border-b border-ink-100 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 min-[360px]:px-4 sm:gap-4 sm:px-6">
         <span className="relative inline-flex">
           <HomeLogo href={homeHref(user)} size={34} />
           {moment && <Motif name={moment.motif} size={22} className="pointer-events-none absolute -top-2 left-8 rotate-12" />}
