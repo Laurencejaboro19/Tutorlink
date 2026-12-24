@@ -10,6 +10,7 @@ import { can, featureRules, isVerified } from "@/server/access";
 import { bookableLearners } from "@/server/learners";
 import { MessageTutorButton } from "./message-button";
 import { formatNgn } from "@/lib/money";
+import { privacyOf, publicAvatar } from "@/lib/privacy";
 import { formatDate, minutesToLabel } from "@/lib/time";
 import { listProfilePhotos } from "@/server/profile-images";
 import { levelLabel } from "@/server/reference";
@@ -35,14 +36,14 @@ function formatLabel(f: string) {
 export async function generateMetadata({ params }: PageProps<"/tutors/[id]">) {
   const { id } = await params;
   const row = await db
-    .select({ name: users.displayName, full: users.fullName, headline: tutorProfiles.headline })
+    .select({ name: users.displayName, full: users.fullName, headline: tutorProfiles.headline, privacy: users.privacy })
     .from(tutorProfiles)
     .innerJoin(users, eq(users.id, tutorProfiles.userId))
     .where(and(eq(tutorProfiles.userId, id), eq(tutorProfiles.isListed, true)))
     .limit(1);
   const r = row[0];
   if (!r) notFound();
-  return { title: `${r.name ?? r.full.split(" ")[0]} — ${r.headline ?? "Tutor"}` };
+  return { title: `${r.name ?? r.full.split(" ")[0]} — ${r.headline ?? "Tutor"}`, ...(privacyOf(r).searchEngines ? {} : { robots: { index: false } }) };
 }
 
 export default async function TutorProfilePage({ params, searchParams }: PageProps<"/tutors/[id]">) {
@@ -51,7 +52,7 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const [row] = await db
-    .select({ profile: tutorProfiles, name: users.displayName, fullName: users.fullName, avatarUrl: users.avatarUrl, status: users.status, deletedAt: users.deletedAt, stateId: users.stateId })
+    .select({ profile: tutorProfiles, name: users.displayName, fullName: users.fullName, avatarUrl: users.avatarUrl, status: users.status, deletedAt: users.deletedAt, deactivatedAt: users.deactivatedAt, privacy: users.privacy, stateId: users.stateId })
     .from(tutorProfiles)
     .innerJoin(users, eq(users.id, tutorProfiles.userId))
     .where(eq(tutorProfiles.userId, id))
@@ -59,7 +60,8 @@ export default async function TutorProfilePage({ params, searchParams }: PagePro
   const viewer = await getCurrentUser();
   const own = viewer?.id === id;
   const staff = !!viewer?.adminRole;
-  if (!row || !row.profile.isListed || row.status !== "active" || row.deletedAt) notFound();
+  if (!row || !row.profile.isListed || row.status !== "active" || row.deletedAt || row.deactivatedAt) notFound();
+  row.avatarUrl = publicAvatar(row);
   if (!own && !staff && (await featureRules())["package.publish"] !== "none" && !(await isVerified(id, ["tutor"]))) notFound();
   const { profile } = row;
   const name = row.name ?? row.fullName.split(" ")[0];

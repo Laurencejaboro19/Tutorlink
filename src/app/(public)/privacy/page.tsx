@@ -31,7 +31,7 @@ export default function PrivacyPage() {
       <h2>Sharing</h2>
       <p>Tutors and students see each other&apos;s display name and contact phone only for confirmed bookings. A tutor who sells you a material sees your first name, never your email or phone. We share data with Flutterwave (payments), our hosting and database providers, and when required by law. If we use an outside company to check an identity, the verification page names it before you agree. If text message codes, bulk email or virus scanning are switched on, the companies behind them receive only the phone number, the email address or the file they need.</p>
       <h2>Retention and deletion</h2>
-      <p>You can delete your account from Settings. Personal details are removed immediately; booking and financial records are retained for accounting and legal purposes (up to 7 years) in minimised form.</p>
+      <p>You can take a copy of your data, pause your account or delete it in Settings. A deleted account closes at once, and its personal details are erased 14 days later unless you sign in again before then; booking and financial records are retained for accounting and legal purposes (up to 7 years) in minimised form.</p>
       <h2>Your rights</h2>
       <p>You may request access, correction, deletion or restriction of your data {SUPPORT_EMAIL ? <> by emailing {SUPPORT_EMAIL}</> : <> through <Link href="/support">Help &amp; support</Link> (category &ldquo;Account&rdquo;)</>}. We respond within the timelines required by the NDPA.</p>
       <h2>Minors</h2>

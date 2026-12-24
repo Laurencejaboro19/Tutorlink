@@ -223,11 +223,11 @@ describe("renderNotificationEmail()", () => {
     const { subject, html, text } = rendered();
     expect(subject).toBe("Session confirmed");
     expect(html).toContain("https://tutorlink.test/dashboard/bookings/7f0c");
-    expect(html).toContain("https://tutorlink.test/account#notifications");
+    expect(html).toContain("https://tutorlink.test/settings/notifications");
     expect(html).toContain("TutorLink");
     expect(html).toContain("Hi Ada,");
     expect(text).toContain("https://tutorlink.test/dashboard/bookings/7f0c");
-    expect(text).toContain("https://tutorlink.test/account#notifications");
+    expect(text).toContain("https://tutorlink.test/settings/notifications");
   });
 
   it("renders no raw undefined, no remote image and no tracking pixel", () => {
@@ -251,6 +251,6 @@ describe("renderNotificationEmail()", () => {
     const { html, text } = renderNotificationEmail({ user: { fullName: "Ada Obi" }, title: "Update", body: "Body.", href: null, category: "account" });
     expect(html).not.toContain("Open TutorLink");
     expect(text).not.toMatch(/Open TutorLink/);
-    expect(html).toContain("https://tutorlink.test/account#notifications");
+    expect(html).toContain("https://tutorlink.test/settings/notifications");
   });
 });

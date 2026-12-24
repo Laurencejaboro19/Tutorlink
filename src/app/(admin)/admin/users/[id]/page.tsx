@@ -63,6 +63,7 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
                   { label: "Email verified", value: <When d={u.emailVerifiedAt} /> },
                   { label: "Phone verified", value: <When d={u.phoneVerifiedAt} /> },
                   { label: "Joined", value: <When d={u.createdAt} /> },
+                  ...(u.deactivatedAt ? [{ label: d.deletionAsked ? "Asked to be deleted" : "Paused by the person", value: <When d={u.deactivatedAt} /> }] : []),
                   { label: "Last seen", value: <When d={u.lastSeenAt} /> },
                   { label: "Referred by", value: d.referredBy ? <Link href={`/admin/users/${d.referredBy.id}`} className="text-brand-600 hover:underline">{d.referredBy.email}</Link> : null },
                   { label: "Active sessions", value: String(d.counts.sessions) },

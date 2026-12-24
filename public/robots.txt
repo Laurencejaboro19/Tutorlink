@@ -6,6 +6,9 @@ Disallow: /tutor/
 Disallow: /library
 Disallow: /publishing
 Disallow: /account
+Disallow: /settings
+Disallow: /profile
+Disallow: /security
 Disallow: /onboarding
 Disallow: /api/
 

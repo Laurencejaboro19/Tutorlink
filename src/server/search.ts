@@ -79,7 +79,7 @@ function packageFilters(p: SearchParams): SQL {
 }
 
 function tutorFilters(p: SearchParams): SQL {
-  const parts: SQL[] = [sql`tp.is_listed = true`, sql`u.status = 'active'`, sql`u.deleted_at is null`, tutorAvailableSql(sql`tp.user_id`)];
+  const parts: SQL[] = [sql`tp.is_listed = true`, sql`u.status = 'active'`, sql`u.deleted_at is null`, sql`u.deactivated_at is null`, tutorAvailableSql(sql`tp.user_id`)];
   parts.push(sql`exists (select 1 from packages p where p.tutor_id = tp.user_id and ${packageFilters(p)})`);
   if (p.verified) parts.push(sql`tp.identity_status = 'verified'`);
   if (p.minRating && p.minRating > 0) parts.push(sql`tp.rating_avg >= ${p.minRating} and tp.rating_count > 0`);
@@ -152,7 +152,7 @@ export async function searchTutors(p: SearchParams) {
     select
       tp.user_id as id,
       coalesce(u.display_name, split_part(u.full_name, ' ', 1)) as name,
-      u.avatar_url,
+      case when u.privacy->>'photo' = 'contacts' then null else u.avatar_url end as avatar_url,
       tp.headline,
       tp.rating_avg,
       tp.rating_count,

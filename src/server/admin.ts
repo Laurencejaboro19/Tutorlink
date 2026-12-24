@@ -5,6 +5,7 @@ import { db, type Tx } from "@/db";
 import { allowAdminChange } from "@/db/admin-change";
 import { finishAdminSetup } from "@/db/invites";
 import {
+  accountRequests,
   attempts,
   auditLogs,
   bookings,
@@ -234,6 +235,7 @@ export async function getUserDetail(id: string) {
     user,
     profile: profile ?? null,
     counts: { bookingsAsStudent: Number(bk.asStudent), bookingsAsTutor: Number(bk.asTutor), attempts: at.n, referralsMade: refs.n, sessions: sess.n },
+    deletionAsked: (await db.$count(accountRequests, and(eq(accountRequests.userId, id), eq(accountRequests.kind, "deletion"), eq(accountRequests.status, "open")))) > 0,
     creditBalance: balance,
     credits,
     referredBy: referredBy ?? null,
@@ -368,7 +370,7 @@ export async function revokeUserSessions(actor: AdminActor, userId: string) {
 
 /** The platform must never be left without a Super Admin. Locks the Super Admin rows, so two cannot leave at once. */
 export async function assertAnotherSuperAdmin(tx: Tx, userId: string) {
-  const supers = await tx.select({ id: users.id, status: users.status }).from(users).where(and(eq(users.adminRole, "super"), isNull(users.deletedAt))).orderBy(users.id).for("update");
+  const supers = await tx.select({ id: users.id, status: users.status }).from(users).where(and(eq(users.adminRole, "super"), isNull(users.deletedAt), isNull(users.deactivatedAt))).orderBy(users.id).for("update");
   if (!supers.some((s) => s.id !== userId && s.status === "active")) throw new DomainError("This is the only Super Admin. Give someone else Super Admin access first.", "only_super_admin");
 }
 

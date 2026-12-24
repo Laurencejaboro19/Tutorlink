@@ -5,6 +5,7 @@ import { CompletionCard } from "@/components/profile-progress";
 import { Alert, Avatar, Badge, ButtonLink, Card, CardHeader, PageHeader } from "@/components/ui";
 import { Visibility } from "@/components/visibility";
 import { loadAdminPermissions, requireUser } from "@/lib/auth";
+import { privacyOf } from "@/lib/privacy";
 import { ADMIN_ROLE_LABELS, PERMISSIONS } from "@/lib/permissions";
 import { ACCESS_LABELS, ACCESS_TONES, isIdentityChecked, ROLE_LABELS, verificationState } from "@/server/access";
 import { getSelfLearner, listWards } from "@/server/learners";
@@ -18,6 +19,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
   const user = await requireUser({ allowIncompleteOnboarding: true });
+  const { shareLearning: sharing, photo } = privacyOf(user);
   const verification = await verificationState(user);
   const [completion, self, locked, waiting, decision, states, location, wards, tutor, levels, subjects, permissions] = await Promise.all([
     profileCompletion(user, verification),
@@ -79,7 +81,7 @@ export default async function ProfilePage() {
         <CompletionCard c={completion} />
 
         <Card id="photo" className="scroll-mt-20">
-          <CardHeader title="Photo" description="Shown beside your name." action={<Visibility kind="public" />} />
+          <CardHeader title="Photo" description="Shown beside your name." action={<Visibility kind={photo === "everyone" ? "public" : "shared"} />} />
           <div className="px-5 pb-5">
             <PhotoEditor name={shown} avatarUrl={user.avatarUrl} />
           </div>
@@ -139,7 +141,7 @@ export default async function ProfilePage() {
 
         {user.isStudent && (
           <Card id="learning" className="scroll-mt-20">
-            <CardHeader title={user.isGuardian ? "Your own learning" : "Learning details"} description="Your level, school and goals. A tutor sees them when you book." action={<Visibility kind="shared" />} />
+            <CardHeader title={user.isGuardian ? "Your own learning" : "Learning details"} description={sharing ? "Your level, school and goals. Tutors you have a confirmed session with see them." : "Your level, school and goals. You can share them with your tutors in Privacy settings."} action={<Visibility kind={sharing ? "shared" : "private"} />} />
             <div className="px-5 pb-5">
               <SelfLearnerForm v={self ?? { fullName: user.fullName }} levels={levels.map((l) => ({ id: l.id, name: l.name }))} courses={subjects.map((s) => ({ id: s.id, name: s.name, category: s.category ?? "Other" }))} part="learning" />
             </div>

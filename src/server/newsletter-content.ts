@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { approvedActivities, challenges, rewardItems, streakStates, tutorProfiles, users } from "@/db/schema";
 import { formatCredits, creditBalance } from "./credits";
@@ -30,7 +30,7 @@ async function load(key: DynamicKey): Promise<DynamicData[DynamicKey]> {
     return { heading: "Today's challenges", items: rows.map((r) => ({ title: r.title, note: r.category, href: `/challenges/${r.id}` })) };
   }
   if (key === "new_tutors") {
-    const rows = await db.select({ id: users.id, name: users.displayName, full: users.fullName, headline: tutorProfiles.headline }).from(tutorProfiles).innerJoin(users, eq(users.id, tutorProfiles.userId)).where(and(eq(tutorProfiles.isListed, true), eq(users.status, "active"), gte(users.createdAt, daysAgo(45)))).orderBy(desc(users.createdAt)).limit(4);
+    const rows = await db.select({ id: users.id, name: users.displayName, full: users.fullName, headline: tutorProfiles.headline }).from(tutorProfiles).innerJoin(users, eq(users.id, tutorProfiles.userId)).where(and(eq(tutorProfiles.isListed, true), eq(users.status, "active"), isNull(users.deactivatedAt), gte(users.createdAt, daysAgo(45)))).orderBy(desc(users.createdAt)).limit(4);
     return { heading: "New tutors", items: rows.map((r) => ({ title: r.name ?? r.full.split(" ")[0], note: r.headline ?? undefined, href: `/tutors/${r.id}` })) };
   }
   if (key === "new_materials") {

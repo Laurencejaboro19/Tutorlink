@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notify } from "@/lib/notify";
 import { getSettings } from "@/lib/settings";
-import { addDays, platformDay, platformDayStart } from "@/lib/time";
+import { addDays, formatDateTime, formatTime, platformDay, platformDayStart } from "@/lib/time";
 
 /**
  * Streak reminders, at most two a day. Each person's hour is read in their own timezone, while
@@ -27,7 +27,7 @@ export async function sendStreakReminders(now = new Date()): Promise<{ morning: 
         coalesce(p.morning_hour, ${s["engagement.morning_hour"]}::int) as am, coalesce(p.evening_hour, ${s["engagement.evening_hour"]}::int) as pm,
         t.last_day, t.current
       from streak_states t join users u on u.id = t.user_id left join learning_profiles p on p.user_id = u.id
-      where t.last_day between ${recent} and ${yesterday} and u.status = 'active' and u.deleted_at is null and u.is_student
+      where t.last_day between ${recent} and ${yesterday} and u.status = 'active' and u.deleted_at is null and u.deactivated_at is null and u.is_student
     ), due as (
       select id, 'evening' as which from people where pm_on and hour >= pm and hour < pm + 3 and last_day = ${yesterday} and current > 0
       union all
@@ -42,4 +42,34 @@ export async function sendStreakReminders(now = new Date()): Promise<{ morning: 
     out[r.which]++;
   }
   return out;
+}
+
+/**
+ * Two notes before a confirmed session, to both sides: about a day ahead, and in the last hour.
+ * The time is written in each person's own zone. A moved session gets fresh reminders.
+ */
+export async function sendSessionReminders(now = new Date()) {
+  const at = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+  const { rows } = await db.execute<{ id: string; starts_at: Date; format: string; soon: boolean; user_id: string; tz: string; tutor: boolean; other: string }>(sql`
+    select b.id, b.starts_at, b.format, b.starts_at <= ${at(1.1)}::timestamptz as soon, me.id as user_id, me.timezone as tz, me.id = b.tutor_id as tutor, coalesce(o.display_name, split_part(o.full_name, ' ', 1)) as other
+    from bookings b
+    join users me on me.id in (b.student_id, b.tutor_id)
+    join users o on o.id = case when me.id = b.tutor_id then b.student_id else b.tutor_id end
+    where b.status = 'confirmed' and b.starts_at > ${now.toISOString()}::timestamptz
+      and (b.starts_at <= ${at(1.1)}::timestamptz or b.starts_at between ${at(22)}::timestamptz and ${at(24)}::timestamptz)
+      and me.deleted_at is null and me.status = 'active'
+    limit 5000`);
+  for (const r of rows) {
+    const starts = new Date(r.starts_at);
+    const when = r.soon ? formatTime(starts, r.tz) : formatDateTime(starts, r.tz);
+    await notify({
+      userId: r.user_id,
+      type: "booking.reminder",
+      title: r.soon ? "Your session starts soon" : "Your session is tomorrow",
+      body: `${r.format === "online" ? "Online" : "In person"} with ${r.other}, ${when}.`,
+      href: `${r.tutor ? "/tutor" : "/dashboard"}/bookings/${r.id}`,
+      dedupeKey: `session:${r.soon ? "hour" : "day"}:${r.id}:${r.user_id}:${starts.getTime()}`,
+    });
+  }
+  return rows.length;
 }

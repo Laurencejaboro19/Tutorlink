@@ -373,7 +373,7 @@ export async function publicAchievements(handle: string) {
   const r = await db.execute<{ user_id: string; name: string; longest: number; total: number; current: number; last_day: string | null }>(sql`
     select p.user_id, tl_public_name(p.user_id) as name, coalesce(s.longest, 0) as longest, coalesce(s.total_days, 0) as total, coalesce(s.current, 0) as current, to_char(s.last_day, 'YYYY-MM-DD') as last_day
     from learning_profiles p join users u on u.id = p.user_id left join streak_states s on s.user_id = p.user_id
-    where p.handle = ${handle} and p.show_achievements and p.visibility <> 'hidden' and u.deleted_at is null and u.status = 'active'`);
+    where p.handle = ${handle} and p.show_achievements and p.visibility <> 'hidden' and u.deleted_at is null and u.deactivated_at is null and u.status = 'active'`);
   const row = r.rows[0];
   if (!row) return null;
   return { name: row.name, longest: Number(row.longest), totalDays: Number(row.total), streak: streakToday({ current: Number(row.current), lastDay: row.last_day }), badges: await achievementsOf(row.user_id) };

@@ -12,7 +12,7 @@ import { reconcileOpenPayments } from "@/server/payments";
 import { reconcilePayouts } from "@/server/payouts";
 import { expireProductOrders } from "@/server/product-orders";
 import { flushPushQueue } from "@/server/push";
-import { sendStreakReminders } from "@/server/reminders";
+import { sendSessionReminders, sendStreakReminders } from "@/server/reminders";
 import { scanBacklog } from "@/server/scanning";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +40,7 @@ export async function GET(req: Request) {
       ["expiredHolds", expireHolds],
       ["expiredOrders", () => expireProductOrders(now)],
       ["deliveries", () => deliveryRound(now)],
+      ["sessionReminders", () => sendSessionReminders(now)],
       ["reminders", () => sendStreakReminders(now)],
       ["push", () => flushPushQueue()],
       ["emails", () => flushEmailQueue({ limit: 40 })],

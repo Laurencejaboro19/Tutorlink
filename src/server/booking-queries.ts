@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { bookings, cities, learners, lgas, packages, reviews, subjects, tutorAvailability, tutorProfiles, users } from "@/db/schema";
+import { bookings, cities, educationLevels, learners, lgas, packages, reviews, subjects, tutorAvailability, tutorProfiles, users } from "@/db/schema";
+import { privacyOf } from "@/lib/privacy";
 import { DomainError } from "@/lib/result";
 import { getSetting } from "@/lib/settings";
 import { addMinutes, localParts, PLATFORM_TZ } from "@/lib/time";
@@ -254,9 +255,25 @@ export async function getBookingDetail(bookingId: string, viewer: { id: string; 
     ...row,
     review: review ?? null,
     learnerName: learner?.fullName ?? null,
+    learning: viewer.side === "tutor" && contactVisible && !row.booking.learnerId ? await sharedLearning(row.booking.studentId) : null,
     other: { ...row.other, name: row.other.displayName ?? row.other.fullName.split(" ")[0], phone: contactVisible ? row.other.phone : null },
     locationText: row.booking.format === "physical" ? [row.city, row.lga ? `${row.lga} LGA` : null].filter(Boolean).join(", ") : null,
   };
+}
+
+/** An adult learner's own level, school and goals, only when they switched sharing on. Never a child's. */
+async function sharedLearning(studentId: string) {
+  const [r] = await db
+    .select({ privacy: users.privacy, level: educationLevels.name, school: learners.schoolName, institution: learners.institution, course: learners.courseOfStudy, interests: learners.interests, goals: learners.goals })
+    .from(users)
+    .innerJoin(learners, and(eq(learners.userId, users.id), eq(learners.kind, "self")))
+    .leftJoin(educationLevels, eq(educationLevels.id, learners.educationLevelId))
+    .where(eq(users.id, studentId))
+    .limit(1);
+  if (!r || !privacyOf(r).shareLearning) return null;
+  const lines: [string, string | null][] = [["Level", r.level], ["School", r.institution ?? r.school], ["Course", r.course], ["Interests", r.interests], ["Goals", r.goals]];
+  const filled = lines.filter((l): l is [string, string] => !!l[1]);
+  return filled.length ? filled : null;
 }
 
 /** Tutor sets the meeting link on their own confirmed online booking. */

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { openPublicImage } from "@/server/profile-images";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ const NOT_FOUND_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options
  */
 export async function GET(_req: Request, ctx: RouteContext<"/api/images/[id]">) {
   const { id } = await ctx.params;
-  const image = await openPublicImage(id);
+  const image = await openPublicImage(id, getCurrentUser);
   if (!image) return new NextResponse("Not found", { status: 404, headers: NOT_FOUND_HEADERS });
   return new NextResponse(new Uint8Array(image.bytes), {
     status: 200,
@@ -23,7 +24,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/images/[id]">) 
       "Content-Disposition": "inline",
       // Each upload gets a new id, so a short cache is safe; it also lets a removed photo
       // disappear within the hour.
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": image.shared ? "public, max-age=3600" : "private, no-store",
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "X-Content-Type-Options": "nosniff",
     },

@@ -84,7 +84,7 @@ async function runWelcome(a: Automation, now: Date): Promise<number> {
   const optIn = await getSetting("newsletter.require_opt_in");
   const month = platformDay(now).slice(0, 7);
   return db.transaction(async (tx) => {
-    const fresh = await tx.execute<{ id: string }>(sql`select u.id from users u left join newsletter_subscriptions s on s.user_id = u.id where coalesce(s.subscribed, ${!optIn}) and u.created_at > ${a.activatedAt} and u.email_verified_at is not null and u.onboarding_step = 'complete' and u.status = 'active'
+    const fresh = await tx.execute<{ id: string }>(sql`select u.id from users u left join newsletter_subscriptions s on s.user_id = u.id where coalesce(s.subscribed, ${!optIn}) and u.created_at > ${a.activatedAt} and u.email_verified_at is not null and u.onboarding_step = 'complete' and u.status = 'active' and u.deactivated_at is null
       and not exists (select 1 from newsletter_recipients r join newsletter_campaigns c on c.id = r.campaign_id where r.user_id = u.id and c.automation_key = 'welcome') limit 500`);
     if (!fresh.rows.length) return 0;
     await makeCampaign(tx, a, `auto:welcome:${month}`, month, now);

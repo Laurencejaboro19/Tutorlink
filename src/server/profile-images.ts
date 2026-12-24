@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { documents, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { MAX_PROFILE_PHOTOS } from "@/lib/document-types";
+import { privacyOf } from "@/lib/privacy";
 import { DomainError } from "@/lib/result";
 import { deleteDocument, getDocument } from "@/lib/blob";
 import { discardDocument, IMAGE_KINDS, uploadDocument } from "./documents";
@@ -153,22 +154,35 @@ export async function removeStoredImages(rows: Removed[]): Promise<void> {
   await removeStored(rows);
 }
 
+/** Themselves, staff, and people they have a session or a chat with. */
+async function knows(ownerId: string, viewer: { id: string; adminRole: string | null } | null) {
+  if (!viewer) return false;
+  if (viewer.id === ownerId || viewer.adminRole) return true;
+  const { rows } = await db.execute<{ ok: boolean }>(sql`select
+    exists (select 1 from bookings b where (b.student_id = ${ownerId} and b.tutor_id = ${viewer.id}) or (b.tutor_id = ${ownerId} and b.student_id = ${viewer.id}))
+    or exists (select 1 from conversations c where (c.tutor_id = ${ownerId} and c.client_id = ${viewer.id}) or (c.client_id = ${ownerId} and c.tutor_id = ${viewer.id})) as ok`);
+  return rows[0].ok;
+}
+
 /**
  * Bytes for `/api/images/[id]`. Only profile images, only while the owner is active and not
  * deleted. Anything else is "not found", so the route never confirms that a file exists.
  */
-export async function openPublicImage(documentId: string): Promise<{ bytes: Buffer; contentType: string } | null> {
+export async function openPublicImage(documentId: string, viewer: () => Promise<{ id: string; adminRole: string | null } | null> = async () => null): Promise<{ bytes: Buffer; contentType: string; shared: boolean } | null> {
   if (!UUID_RE.test(documentId)) return null;
   const [row] = await db
-    .select({ storageKey: documents.storageKey, downloadUrl: documents.downloadUrl, contentType: documents.contentType })
+    .select({ storageKey: documents.storageKey, downloadUrl: documents.downloadUrl, contentType: documents.contentType, kind: documents.kind, owner: users.id, privacy: users.privacy })
     .from(documents)
     .innerJoin(users, eq(users.id, documents.ownerId))
     .where(and(eq(documents.id, documentId), inArray(documents.kind, [...IMAGE_KINDS]), isNull(documents.deletedAt), eq(users.status, "active"), isNull(users.deletedAt)))
     .limit(1);
   if (!row) return null;
+  // Photos a tutor adds to their public page are public. The profile photo follows its owner's choice.
+  const shared = row.kind !== "avatar" || privacyOf(row).photo === "everyone";
+  if (!shared && !(await knows(row.owner, await viewer()))) return null;
   try {
     const fetched = await getDocument(row.storageKey, row.downloadUrl);
-    return { bytes: fetched.bytes, contentType: row.contentType };
+    return { bytes: fetched.bytes, contentType: row.contentType, shared };
   } catch {
     return null;
   }

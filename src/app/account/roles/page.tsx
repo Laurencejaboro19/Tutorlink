@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default async function RolesRedirect() {
-  redirect("/account");
+export default function RolesRedirect() {
+  redirect("/settings/account#roles");
 }

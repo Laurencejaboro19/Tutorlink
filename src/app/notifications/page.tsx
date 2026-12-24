@@ -6,6 +6,7 @@ import { AppHeader, SiteFooter } from "@/components/shell";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { MomentCard } from "@/components/moment";
 import { requireUser } from "@/lib/auth";
+import { formatDateTime } from "@/lib/time";
 
 export const metadata = { title: "Notifications" };
 
@@ -32,7 +33,7 @@ export default async function NotificationsPage() {
                     <p className="mt-0.5 text-sm text-ink-600">{n.body}</p>
                   </div>
                   <time className="shrink-0 text-xs text-ink-400" dateTime={n.createdAt.toISOString()}>
-                    {n.createdAt.toLocaleDateString("en-NG", { day: "numeric", month: "short" })}
+                    {formatDateTime(n.createdAt)}
                   </time>
                 </div>
                 {n.href && (

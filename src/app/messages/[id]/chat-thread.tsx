@@ -13,11 +13,13 @@ type Msg = ChatView["messages"][number];
 const STATUS_TONE = { pending: "warning", accepted: "success", rejected: "danger", countered: "neutral", expired: "neutral", withdrawn: "neutral" } as const;
 const POLL_MS = 4000;
 
-function time(iso: string) {
-  return new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short", timeZone: "Africa/Lagos" }).format(new Date(iso));
+type Clock = { tz: string; hour12: boolean };
+
+function time(iso: string, c: Clock) {
+  return new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short", timeZone: c.tz, ...(c.hour12 ? { hour12: true } : {}) }).format(new Date(iso));
 }
 
-export function ChatThread({ initial, packages, conversationId }: { initial: ChatView; packages: Pkg[]; conversationId: string }) {
+export function ChatThread({ initial, packages, conversationId, clock }: { initial: ChatView; packages: Pkg[]; conversationId: string; clock: Clock }) {
   const [view, setView] = useState<ChatView>(initial);
   const [msgs, setMsgs] = useState<Msg[]>(initial.messages);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +164,7 @@ export function ChatThread({ initial, packages, conversationId }: { initial: Cha
                   </div>
                 )}
                 <span className={`mt-1 block text-[11px] ${m.mine ? "text-white/80" : "text-ink-500"}`}>
-                  {time(m.createdAt)}
+                  {time(m.createdAt, clock)}
                   {!m.mine && (
                     <button type="button" className="ml-2 underline" onClick={() => setReporting(m.id)}>
                       Report

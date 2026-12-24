@@ -1,7 +1,7 @@
 import { AppHeader, SiteFooter } from "@/components/shell";
 import { Alert, Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
-import { getCurrentSession, requireUser } from "@/lib/auth";
+import { getCurrentSession, getCurrentUser, requireUser } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
 import { otpauthUri } from "@/lib/totp";
 import { safeRedirectPath } from "@/lib/validation";
@@ -12,10 +12,11 @@ export const metadata = { title: "Two-step sign-in" };
 export const dynamic = "force-dynamic";
 
 export default async function TwoStepPage({ searchParams }: PageProps<"/security/two-step">) {
-  const user = await requireUser({ allowIncompleteOnboarding: true });
+  // The one page that opens before the code has been given.
   const current = await getCurrentSession();
+  const user = current?.user ?? (await requireUser({ allowIncompleteOnboarding: true }));
   const sp = await searchParams;
-  const next = safeRedirectPath(typeof sp.next === "string" ? sp.next : null) ?? (user.adminRole ? "/admin" : "/account");
+  const next = safeRedirectPath(typeof sp.next === "string" ? sp.next : null) ?? (user.adminRole ? "/admin" : "/settings/security");
   const required = Boolean(user.adminRole) && (await getSetting("security.admin_mfa_required"));
   const enabled = Boolean(user.mfaEnabledAt);
   const verified = Boolean(current?.session.mfaVerifiedAt);
@@ -23,7 +24,7 @@ export default async function TwoStepPage({ searchParams }: PageProps<"/security
 
   return (
     <>
-      <AppHeader user={user} />
+      <AppHeader user={await getCurrentUser()} />
       <main id="main" className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6">
         <PageHeader
           eyebrow="Security"
@@ -48,7 +49,7 @@ export default async function TwoStepPage({ searchParams }: PageProps<"/security
           <div className="space-y-6">
             <Alert tone="success">Two-step sign-in is on and this device is verified.</Alert>
             <Card>
-              <CardHeader title="Turn off two-step sign-in" description="Needs your password and a current code. Admins will be asked to set it up again." />
+              <CardHeader title="Turn off two-step sign-in" description={required ? "Needs your password and a current code. You will be asked to set it up again before opening Admin." : "Needs your password and a current code."} />
               <div className="px-5 pb-5">
                 <DisableTwoStep />
               </div>

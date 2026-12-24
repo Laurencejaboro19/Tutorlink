@@ -8,6 +8,7 @@ import { VerifyPrompt } from "@/components/verification";
 import { requireStudent } from "@/lib/auth";
 import { can } from "@/server/access";
 import { formatNgn } from "@/lib/money";
+import { publicAvatar } from "@/lib/privacy";
 import { getSetting } from "@/lib/settings";
 import { availableSlots } from "@/server/booking-queries";
 import { quoteBooking } from "@/server/bookings";
@@ -27,7 +28,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
   if (!/^[0-9a-f-]{36}$/i.test(packageId)) notFound();
 
   const [row] = await db
-    .select({ pkg: packages, subject: subjects.name, exam: exams.name, tutor: tutorProfiles, tutorName: users.displayName, tutorFull: users.fullName, tutorAvatar: users.avatarUrl })
+    .select({ pkg: packages, subject: subjects.name, exam: exams.name, tutor: tutorProfiles, tutorName: users.displayName, tutorFull: users.fullName, tutorAvatar: users.avatarUrl, tutorPrivacy: users.privacy })
     .from(packages)
     .innerJoin(subjects, eq(subjects.id, packages.subjectId))
     .leftJoin(exams, eq(exams.id, packages.examId))
@@ -37,6 +38,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
     .limit(1);
   if (!row || row.pkg.status !== "published" || !row.tutor.isListed) notFound();
   const { pkg, tutor } = row;
+  row.tutorAvatar = publicAvatar({ avatarUrl: row.tutorAvatar, privacy: row.tutorPrivacy });
   const tutorName = row.tutorName ?? row.tutorFull.split(" ")[0];
 
   if (pkg.tutorId === user.id) {

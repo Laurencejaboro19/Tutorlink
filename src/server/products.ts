@@ -51,7 +51,7 @@ export const RIGHTS_STATEMENT = "I made this material, or I have written permiss
 export type ProductInput = ProductDetails & { priceNgn: string; delivery?: "digital" | "physical" };
 
 /** On sale to the public right now. The seller's plan and verification are read live, so a lapse needs no job. */
-export const onSale = sql`(${products.status} = 'published' and ((${products.origin} = 'original' and coalesce(${products.rightsExpiresOn} >= current_date, true)) or (${products.origin} = 'tutor' and tl_seller_open(${products.sellerId}))))`;
+export const onSale = sql`(${products.status} = 'published' and ((${products.origin} = 'original' and coalesce(${products.rightsExpiresOn} >= current_date, true)) or (${products.origin} = 'tutor' and tl_seller_open(${products.sellerId}) and not exists (select 1 from users off where off.id = ${products.sellerId} and off.deactivated_at is not null))))`;
 
 /* ------------------------------------------------------------------ */
 /* Who may sell                                                        */

@@ -82,6 +82,12 @@ export default async function TutorBookingDetailPage({ params }: PageProps<"/tut
                     </dd>
                   </div>
                 )}
+                {d.learning?.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-ink-500">{label}</dt>
+                    <dd className="text-ink-900">{value}</dd>
+                  </div>
+                ))}
                 {b.studentNote && (
                   <div>
                     <dt className="text-ink-500">Student&apos;s note</dt>

@@ -19,7 +19,7 @@ const TEAL = "#01A09C";
 const INK = "#1f2733";
 const MUTED = "#5b6676";
 const BORDER = "#e4e8ee";
-const PREFS_PATH = "/account#notifications";
+const PREFS_PATH = "/settings/notifications";
 
 export type NotificationEmailInput = {
   user: { fullName?: string | null; displayName?: string | null; email?: string | null };

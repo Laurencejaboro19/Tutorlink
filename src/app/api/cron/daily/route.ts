@@ -16,6 +16,7 @@ import { buildDailyChallenges } from "@/server/daily-challenge";
 import { autoProtectStreaks } from "@/server/engagement";
 import { cleanGames } from "@/server/games";
 import { expireStaleOffers } from "@/server/chat";
+import { finishDeletions } from "@/server/my-account";
 import { sendHealthAlerts } from "@/server/monitoring";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
       ["dailyChallenges", () => buildDailyChallenges()],
       ["protectedStreaks", () => autoProtectStreaks()],
       ["oldGameRounds", cleanGames],
+      ["closedAccounts", () => finishDeletions()],
       // Safety net for the 5-minute email job (and the only email run on a Hobby plan).
       ["emails", () => flushEmailQueue({ limit: 200 })],
       // Last, so it sees the outcome of the steps above on the next day's run.

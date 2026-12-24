@@ -38,7 +38,7 @@ export async function board(key: BoardKey, level: LevelGroup | null): Promise<Bo
   const { rows } = await db.execute<{ rank: string; user_id: string; name: string; v: string; handle: string | null }>(sql`
     select rank() over (order by x.v desc) as rank, x.user_id, tl_public_name(x.user_id) as name, x.v, case when coalesce(p.show_achievements, false) then p.handle end as handle
     from (${source[key]}) x join users u on u.id = x.user_id left join learning_profiles p on p.user_id = x.user_id
-    where u.status = 'active' and u.deleted_at is null and u.is_student and coalesce(p.visibility, 'name') <> 'hidden'
+    where u.status = 'active' and u.deleted_at is null and u.deactivated_at is null and u.is_student and coalesce(p.visibility, 'name') <> 'hidden'
       ${level && LEVEL_GROUPS.includes(level) ? sql`and ${LEVEL_SQL} = ${level}` : sql``}
     order by x.v desc, name asc limit ${Math.max(5, Math.min(200, s["engagement.leaderboard_size"]))}`);
   return rows.map((r) => ({ rank: Number(r.rank), userId: r.user_id, name: r.name, value: Number(r.v), handle: r.handle }));

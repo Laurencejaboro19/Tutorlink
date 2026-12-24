@@ -96,7 +96,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
             </Link>
           )}
           {user ? (
-            <Link href="/account" aria-label="Your account" className="hidden rounded-full sm:block lg:hidden">
+            <Link href="/profile" aria-label="Your profile" className="hidden rounded-full sm:block lg:hidden">
               <Avatar name={user.fullName} src={user.avatarUrl} size={36} />
             </Link>
           ) : (
@@ -117,7 +117,7 @@ const FOOTER: { title: string; links: [href: string, label: string][] }[] = [
   { title: "Learn", links: [["/tutors", "Find a tutor"], ["/courses", "Courses & skills"], ["/materials", "Study materials"], ["/originals", "TutorLink Originals"], ["/register?as=guardian", "For parents & guardians"]] },
   { title: "Take part", links: [["/challenges", "Daily challenges"], ["/leaderboard", "Leaderboard & rewards"], ["/how-rewards-work", "How rewards work"]] },
   { title: "Teach", links: [["/register?as=tutor", "Become a tutor"], ["/pricing", "Plans & commissions"]] },
-  { title: "Help & legal", links: [["/support", "Help & support"], ["/safety", "Safety & reporting"], ["/terms", "Terms of service"], ["/privacy", "Privacy notice (NDPA)"]] },
+  { title: "Help & legal", links: [["/help", "Help centre"], ["/support", "Contact support"], ["/safety", "Safety & reporting"], ["/terms", "Terms of service"], ["/privacy", "Privacy notice (NDPA)"]] },
 ];
 
 export async function SiteFooter() {

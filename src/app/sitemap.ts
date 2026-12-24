@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { MetadataRoute } from "next";
 import { db } from "@/db";
 import { challenges, packages, subjects, tutorProfiles, users } from "@/db/schema";
@@ -45,7 +45,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       db
         .selectDistinct({ id: tutorProfiles.userId, updatedAt: tutorProfiles.updatedAt })
         .from(tutorProfiles)
-        .innerJoin(users, and(eq(users.id, tutorProfiles.userId), isNull(users.deletedAt)))
+        .innerJoin(users, and(eq(users.id, tutorProfiles.userId), isNull(users.deletedAt), isNull(users.deactivatedAt), sql`coalesce(${users.privacy}->>'searchEngines', 'true') <> 'false'`))
         .innerJoin(packages, and(eq(packages.tutorId, tutorProfiles.userId), eq(packages.status, "published")))
         .where(eq(tutorProfiles.isListed, true))
         .orderBy(desc(tutorProfiles.updatedAt))

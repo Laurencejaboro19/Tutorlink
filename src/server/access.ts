@@ -373,8 +373,14 @@ const ACTION_TEXT: Record<Feature, string> = {
   "marketplace.sell": "sell learning materials",
 };
 
+/** Paused by the person themselves in Settings, until they sign in again. */
+async function isPaused(userId: string, exec: Exec) {
+  return !!(await exec.query.users.findFirst({ where: and(eq(users.id, userId), isNotNull(users.deactivatedAt)), columns: { id: true } }));
+}
+
 /** The one place that answers "may this person use this feature now?". */
 export async function can(userId: string, feature: Feature, ctx: AccessContext = {}, exec: Exec = db): Promise<AccessDecision> {
+  if (ctx.counterpartyId && (await isPaused(ctx.counterpartyId, exec))) return { ok: false, who: "counterparty", role: "tutor", message: "This person has paused their account, so you cannot do this right now." };
   const rule = (exec === db ? await featureRules() : await loadRules(exec))[feature];
   if (rule === "none") return { ok: true };
   const f = FEATURES[feature];

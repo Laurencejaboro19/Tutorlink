@@ -159,7 +159,7 @@ export async function newsletterChoiceAction(_p: Reply, fd: FormData): Promise<R
     const user = await assertUser();
     const on = fd.get("newsletter") === "on";
     await setNewsletterConsent(user.id, on, "account");
-    revalidatePath("/account");
+    revalidatePath("/settings");
     return succeed(undefined, on ? "You will get our newsletter." : "Newsletter switched off.");
   } catch (e) {
     return toActionError(e);

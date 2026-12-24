@@ -140,7 +140,8 @@ export function navGroups(p: NavPerson): NavGroup[] {
         ...(p.isStudent || p.isTutor ? [{ href: "/messages", label: "Messages", icon: "chat" }] : []),
         ...(p.isStudent ? [{ href: "/dashboard/learners", label: "Learners & wards", icon: "users" }] : []),
         { href: "/notifications", label: "Notifications", icon: "bell" },
-        { href: "/support", label: "Help & support", icon: "help" },
+        { href: "/help", label: "Help centre", icon: "book" },
+        { href: "/support", label: "Contact support", icon: "help" },
       ],
     },
     {
@@ -167,7 +168,7 @@ export function navGroups(p: NavPerson): NavGroup[] {
       icon: "user",
       items: [
         { href: "/profile", label: "My profile", icon: "user" },
-        { href: "/account", label: "Account settings", icon: "gear" },
+        { href: "/settings", label: "Settings", icon: "gear" },
         ...(p.isStudent || p.isTutor ? [{ href: "/verify", label: "Verification", icon: "shield" }] : []),
         ...(p.isStudent ? [{ href: "/dashboard/payments", label: "Payments & receipts", icon: "receipt" }] : []),
         ...(p.isStudent && !p.isTutor ? [{ href: "/pricing", label: "Teach on TutorLink", icon: "cap" }] : []),

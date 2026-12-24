@@ -53,7 +53,7 @@ const cleanSegments = (list: string[]) => [...new Set(list)].filter((s): s is Se
 function audienceSql(segments: Segment[], optIn: boolean, consent = true): SQL {
   const groups = segments.length ? sql.join(segments.map((s) => WHERE[s]), sql` or `) : sql`false`;
   return sql`from users u left join newsletter_subscriptions s on s.user_id = u.id
-    where (${groups}) and u.status = 'active' and u.deleted_at is null and u.email_verified_at is not null
+    where (${groups}) and u.status = 'active' and u.deleted_at is null and u.deactivated_at is null and u.email_verified_at is not null
     ${consent ? sql`and ${optIn ? sql`coalesce(s.subscribed, false)` : sql`coalesce(s.subscribed, true)`} and not exists (select 1 from email_suppressions x where x.email = lower(u.email))` : sql``}`;
 }
 
@@ -208,7 +208,7 @@ const sources = (blocks: Block[]) => blocks.flatMap((b) => (b.type === "dynamic"
 async function compose(c: Pick<Campaign, "subject" | "preheader" | "blocks">, userId: string, token: string | null, links: Map<string, number>) {
   const [values, dynamic] = await Promise.all([mergeValues(userId), dynamicData(sources(c.blocks), userId)]);
   const base = appBaseUrl();
-  return renderNewsletter({ ...c, values, dynamic, baseUrl: base, link: token ? (u) => (links.has(u) && !u.startsWith("mailto:") ? `/n/c/${token}/${links.get(u)}` : u) : undefined, unsubscribeUrl: token ? `${base}/unsubscribe/${token}` : `${base}/account#newsletter`, openUrl: token ? `${base}/n/o/${token}` : undefined });
+  return renderNewsletter({ ...c, values, dynamic, baseUrl: base, link: token ? (u) => (links.has(u) && !u.startsWith("mailto:") ? `/n/c/${token}/${links.get(u)}` : u) : undefined, unsubscribeUrl: token ? `${base}/unsubscribe/${token}` : `${base}/settings/notifications#newsletter`, openUrl: token ? `${base}/n/o/${token}` : undefined });
 }
 
 /** A test copy, only ever to the address of the staff member who asks for it. */
@@ -276,7 +276,7 @@ export async function flushNewsletters({ now = new Date(), send = sendEmail, con
         from (select r2.id from newsletter_recipients r2 join newsletter_campaigns c on c.id = r2.campaign_id where c.status = 'sending' and r2.status = 'queued' and r2.next_attempt_at <= ${now} order by c.started_at, r2.next_attempt_at limit ${room} for update of r2 skip locked) d
         where r.id = d.id
         returning r.id, r.campaign_id, r.user_id, r.email, r.attempts,
-          (exists (select 1 from users u left join newsletter_subscriptions s on s.user_id = u.id where u.id = r.user_id and u.status = 'active' and u.deleted_at is null and coalesce(s.subscribed, ${!s["newsletter.require_opt_in"]}))
+          (exists (select 1 from users u left join newsletter_subscriptions s on s.user_id = u.id where u.id = r.user_id and u.status = 'active' and u.deleted_at is null and u.deactivated_at is null and coalesce(s.subscribed, ${!s["newsletter.require_opt_in"]}))
             and not exists (select 1 from email_suppressions x where x.email = lower(r.email))) as ok`);
       const ids = [...new Set(rows.map((r) => r.campaign_id))];
       const campaigns = new Map(ids.length ? (await db.select().from(newsletterCampaigns).where(inArray(newsletterCampaigns.id, ids))).map((c) => [c.id, c]) : []);

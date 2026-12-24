@@ -2,7 +2,7 @@ import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { notifications, users } from "@/db/schema";
-import { categoryForType, emailEnabledFor, pushEnabledFor } from "./notification-prefs";
+import { categoryForType, emailEnabledFor, inAppAlertFor, pushEnabledFor } from "./notification-prefs";
 
 /**
  * In-app notification. dedupeKey makes retries/webhook replays safe.
@@ -21,13 +21,14 @@ export async function notify(
   tx?: Tx,
 ) {
   const exec = tx ?? db;
-  const { email, push } = await decide(exec, n.userId, n.type);
+  const { email, push, quiet } = await decide(exec, n.userId, n.type);
   await exec
     .insert(notifications)
     .values({
       ...n,
       delivery: "in_app",
       deliveredAt: new Date(),
+      readAt: quiet ? new Date() : null,
       emailStatus: email.status,
       emailQueuedAt: email.status === "queued" ? new Date() : null,
       emailError: email.reason ?? null,
@@ -38,12 +39,13 @@ export async function notify(
 
 type EmailDecision = { status: "queued" | "skipped"; reason?: string };
 
-async function decide(exec: Tx | typeof db, userId: string, type: string): Promise<{ email: EmailDecision; push: boolean }> {
-  if (!categoryForType(type)) return { email: { status: "skipped", reason: "Notification type is in-app only." }, push: false };
+async function decide(exec: Tx | typeof db, userId: string, type: string): Promise<{ email: EmailDecision; push: boolean; quiet: boolean }> {
+  if (!categoryForType(type)) return { email: { status: "skipped", reason: "Notification type is in-app only." }, push: false, quiet: false };
   const [recipient] = await exec
     .select({
       emailPrefs: users.emailPrefs,
       pushPrefs: users.pushPrefs,
+      inAppPrefs: users.inAppPrefs,
       emailVerifiedAt: users.emailVerifiedAt,
       deletedAt: users.deletedAt,
       hasDevice: sql<boolean>`exists (select 1 from push_subscriptions s where s.user_id = "users"."id")`,
@@ -51,7 +53,7 @@ async function decide(exec: Tx | typeof db, userId: string, type: string): Promi
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
-  return { email: decideEmail(recipient, type), push: !!recipient?.hasDevice && !recipient.deletedAt && pushEnabledFor(recipient, type) };
+  return { email: decideEmail(recipient, type), push: !!recipient?.hasDevice && !recipient.deletedAt && pushEnabledFor(recipient, type), quiet: !!recipient && !inAppAlertFor(recipient, type) };
 }
 
 function decideEmail(recipient: { emailPrefs: Record<string, boolean>; emailVerifiedAt: Date | null; deletedAt: Date | null } | undefined, type: string): EmailDecision {

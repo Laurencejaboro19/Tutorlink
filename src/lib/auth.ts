@@ -11,6 +11,7 @@ import { effectivePermissions, STEP_UP_PERMISSIONS, type AdminRole, type Permiss
 import { homeHref } from "./brand";
 import { PATH_HEADER } from "./request-path";
 import { getSetting } from "./settings";
+import { registerTimePrefs, type DateFormat, type TimePrefs } from "./time";
 import { safeRedirectPath } from "./validation";
 
 export const SESSION_COOKIE = "tl_session";
@@ -71,6 +72,20 @@ export async function createSession(userId: string) {
   });
 }
 
+/**
+ * Has this person signed in on this browser before? The cookie holds shortened fingerprints of
+ * the accounts used here (newest five), never who they are. The answer is only used to decide
+ * whether to send a "new device" notice.
+ */
+const DEVICE_COOKIE = "tl_known";
+export async function rememberDevice(userId: string): Promise<boolean> {
+  const jar = await cookies();
+  const mark = sha256(`device:${userId}`).slice(0, 16);
+  const seen = (jar.get(DEVICE_COOKIE)?.value ?? "").split(".").filter((x) => /^[0-9a-f]{16}$/.test(x));
+  jar.set(DEVICE_COOKIE, [mark, ...seen.filter((x) => x !== mark)].slice(0, 5).join("."), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 400 * 86_400 });
+  return seen.includes(mark);
+}
+
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
@@ -96,6 +111,12 @@ export function clientIp(h: Headers) {
 
 export type CurrentSession = typeof sessions.$inferSelect;
 
+/** One box per page being drawn; anywhere else React hands out a new, empty one each time. */
+const timeBox = cache((): { prefs: TimePrefs | null } => ({ prefs: null }));
+registerTimePrefs(() => timeBox().prefs);
+
+const SEEN_EVERY_MS = 15 * 60_000;
+
 /** Resolve the signed-in user and their session row for this request (memoised per request). */
 export const getCurrentSession = cache(async (): Promise<{ user: CurrentUser; session: CurrentSession } | null> => {
   const jar = await cookies();
@@ -109,12 +130,22 @@ export const getCurrentSession = cache(async (): Promise<{ user: CurrentUser; se
     .limit(1);
   const hit = row[0];
   if (!hit || hit.user.status === "suspended") return null;
+  timeBox().prefs = { tz: hit.user.timezone, date: hit.user.dateFormat as DateFormat, hour12: hit.user.timeFormat === "12" };
+  // "Last active" in the list of signed-in devices. Not worth failing a page over.
+  if (Date.now() - (hit.session.lastUsedAt ?? hit.session.createdAt).getTime() > SEEN_EVERY_MS) await db.update(sessions).set({ lastUsedAt: new Date() }).where(eq(sessions.id, hit.session.id)).catch(() => {});
   return hit;
 });
 
-/** Resolve the signed-in user for this request (memoised per request). */
+/**
+ * A member who turned on two-step sign-in has to give a code on each new sign-in before anything
+ * else opens. Admins are asked at the admin door instead (adminMfaState).
+ */
+const codeOwed = (c: { user: CurrentUser; session: CurrentSession }) => !!c.user.mfaEnabledAt && !c.user.adminRole && !c.session.mfaVerifiedAt;
+
+/** Resolve the signed-in user for this request (memoised per request). Null until a code that is owed has been given. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  return (await getCurrentSession())?.user ?? null;
+  const current = await getCurrentSession();
+  return current && !codeOwed(current) ? current.user : null;
 });
 
 /* ---------- guards (server-side authorisation) ---------- */
@@ -136,6 +167,7 @@ export async function requestedPath() {
 export async function requireUser(opts: { allowIncompleteOnboarding?: boolean } = {}) {
   const user = await getCurrentUser();
   if (!user) {
+    if (await getCurrentSession()) redirect(await twoStepHref("verify", "/dashboard"));
     const path = await requestedPath();
     redirect(path ? `/login?next=${encodeURIComponent(path)}` : "/login");
   }
@@ -145,13 +177,13 @@ export async function requireUser(opts: { allowIncompleteOnboarding?: boolean } 
 
 export async function requireStudent() {
   const user = await requireUser();
-  if (!user.isStudent) redirect("/account/roles?need=student");
+  if (!user.isStudent) redirect("/settings/account?need=student#roles");
   return user;
 }
 
 export async function requireTutor() {
   const user = await requireUser();
-  if (!user.isTutor) redirect("/account/roles?need=tutor");
+  if (!user.isTutor) redirect("/settings/account?need=tutor#roles");
   return user;
 }
 

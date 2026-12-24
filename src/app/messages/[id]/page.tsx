@@ -24,7 +24,7 @@ export default async function ConversationPage({ params }: PageProps<"/messages/
     <>
       <AppHeader user={user} />
       <main id="main" className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-6 sm:px-6">
-        <ChatThread initial={JSON.parse(JSON.stringify(view))} packages={pkgs} conversationId={id} />
+        <ChatThread initial={JSON.parse(JSON.stringify(view))} packages={pkgs} conversationId={id} clock={{ tz: user.timezone, hour12: user.timeFormat === "12" }} />
       </main>
     </>
   );

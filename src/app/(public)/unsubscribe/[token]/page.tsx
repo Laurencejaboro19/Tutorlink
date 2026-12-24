@@ -21,7 +21,7 @@ export default async function UnsubscribePage({ params }: PageProps<"/unsubscrib
       </div>
       <p className="mt-6 text-sm text-ink-500">
         Changed your mind later? You can switch newsletters back on in{" "}
-        <Link href="/account#newsletter" className="font-semibold text-brand-600 hover:underline">
+        <Link href="/settings/notifications#newsletter" className="font-semibold text-brand-600 hover:underline">
           your account
         </Link>
         .

@@ -1,15 +1,15 @@
 "use server";
 
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { referralCodes, referrals, tutorProfiles, users } from "@/db/schema";
+import { referralCodes, referrals, users } from "@/db/schema";
 import { allowAdminChange } from "@/db/admin-change";
 import { acceptInvite, finishAdminSetup } from "@/db/invites";
 import { audit } from "@/lib/audit";
-import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroyOtherSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, verifyPassword } from "@/lib/auth";
+import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroyOtherSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, rememberDevice, verifyPassword } from "@/lib/auth";
 import { appUrl, sendEmail } from "@/lib/email";
 import { APP_NAME, homeHref, supportContactText } from "@/lib/brand";
 import { escapeHtml } from "@/lib/email-templates";
@@ -17,10 +17,9 @@ import { notify } from "@/lib/notify";
 import { ADMIN_ROLE_LABELS } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
 import { syncVerification } from "@/server/access";
-import { assertAnotherSuperAdmin } from "@/server/admin";
 import { fail, succeed, toActionError, type ActionResult } from "@/lib/result";
 import { emailSchema, parseForm, passwordSchema, safeRedirectPath } from "@/lib/validation";
-import { markProfileImagesDeleted, removeStoredImages } from "@/server/profile-images";
+import { deviceName, securityNotice, welcomeBack } from "@/server/my-account";
 import { setNewsletterConsent } from "@/server/newsletter";
 import { onReferredUserVerified } from "@/server/referrals";
 import { assertFeature } from "@/lib/features";
@@ -95,6 +94,7 @@ export async function registerAction(_prev: R, formData: FormData): Promise<R> {
       html: `<p>Welcome to ${APP_NAME}, ${escapeHtml(fullName)}.</p><p><a href="${escapeHtml(link)}">Verify your email address</a> (link valid for 24 hours).</p>`,
       debugLink: link,
     });
+    await rememberDevice(user.id);
     await createSession(user.id);
     return succeed({ redirectTo: "/onboarding", debugLink: sent.debugLink });
   } catch (e) {
@@ -129,8 +129,11 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
   }
   if (user.status === "suspended") return fail(`This account is suspended. To appeal, ${supportContactText()}.`);
 
+  const knownDevice = await rememberDevice(user.id);
   await createSession(user.id);
   await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
+  await welcomeBack(user);
+  if (!knownDevice) await securityNotice(user.id, "New sign-in to your account", `Your account was opened on ${deviceName(h.get("user-agent"))}.`);
   if (user.emailVerifiedAt && !user.adminRole && isBootstrapAdminEmail(user.email)) {
     await db.transaction(async (tx) => {
       await allowAdminChange(tx, "setup");
@@ -142,7 +145,9 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
   await finishAdminSetup(db, user.id);
   // Read again: signing in may just have granted admin access.
   const now = (await db.query.users.findFirst({ where: eq(users.id, user.id) })) ?? user;
-  return succeed({ redirectTo: now.onboardingStep !== "complete" ? "/onboarding" : (safeRedirectPath(next) ?? homeHref(now)) });
+  const to = now.onboardingStep !== "complete" ? "/onboarding" : (safeRedirectPath(next) ?? homeHref(now));
+  if (now.mfaEnabledAt && !now.adminRole) return succeed({ redirectTo: `/security/two-step?next=${encodeURIComponent(to)}` });
+  return succeed({ redirectTo: to });
 }
 
 /** Ends this device's session and nothing else. The button behind it confirms first. */
@@ -242,6 +247,7 @@ export async function resetPasswordAction(_prev: R, formData: FormData): Promise
   await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, userId));
   await destroyAllSessions(userId);
   await audit({ actorId: userId, action: "auth.password_reset", targetType: "user", targetId: userId });
+  await securityNotice(userId, "Your password was reset", "A new password was set with a link sent to your email, and every device was signed out.");
   return succeed({ redirectTo: "/login?reset=1" }, "Password updated. Sign in with your new password.");
 }
 
@@ -258,43 +264,7 @@ export async function changePasswordAction(_prev: R, formData: FormData): Promis
   // A changed password must end every other signed-in device (a stolen session stays stolen otherwise).
   await destroyOtherSessions(user.id);
   await audit({ actorId: user.id, action: "auth.password_changed", targetType: "user", targetId: user.id });
+  await securityNotice(user.id, "Your password was changed", "The password of your account was changed and other devices were signed out.");
   return succeed(undefined, "Password changed. Other devices have been signed out.");
 }
 
-export async function deleteAccountAction(_prev: R, formData: FormData): Promise<R> {
-  const user = await getCurrentUser();
-  if (!user) return fail("Sign in first.");
-  const password = String(formData.get("password") ?? "");
-  if (!(await rateLimit(`delete-acct:${user.id}`, 5, 900))) return fail("Too many attempts. Please wait 15 minutes and try again.");
-  if (!(await verifyPassword(user.passwordHash, password))) return fail("Password is incorrect.");
-  // Soft delete: financial history must be preserved; personal fields are minimised.
-  let images: Awaited<ReturnType<typeof markProfileImagesDeleted>>;
-  try {
-    images = await db.transaction(async (tx) => {
-      if (user.adminRole === "super") await assertAnotherSuperAdmin(tx, user.id);
-      await tx
-        .update(users)
-        .set({
-          deletedAt: new Date(),
-          status: "deleted",
-          email: `deleted+${user.id}@tutorlink.invalid`,
-          fullName: "Deleted user",
-          displayName: null,
-          phone: null,
-          avatarUrl: null,
-          adminRole: null,
-          pendingEmail: null,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(users.id, user.id)));
-      if (user.isTutor) await tx.update(tutorProfiles).set({ isListed: false, updatedAt: new Date() }).where(eq(tutorProfiles.userId, user.id));
-      return markProfileImagesDeleted(user.id, tx);
-    });
-  } catch (e) {
-    return toActionError(e);
-  }
-  await removeStoredImages(images);
-  await audit({ actorId: user.id, action: "account.deleted", targetType: "user", targetId: user.id });
-  await destroySession();
-  return succeed({ redirectTo: "/?deleted=1" });
-}
