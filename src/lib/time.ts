@@ -59,3 +59,9 @@ export function relativeDays(d: Date) {
   if (diff === -1) return "yesterday";
   return diff > 0 ? `in ${diff} days` : `${-diff} days ago`;
 }
+
+/** "Good morning" and so on, by the clock in Lagos. */
+export function greeting(at = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(at));
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}

@@ -202,6 +202,28 @@ export async function nextSession(userId: string, side: "student" | "tutor") {
   return row ? { ...row, counterpart: row.name ?? row.full.split(" ")[0] } : null;
 }
 
+/** A guardian's coming sessions, with the child each one is for, and how many each child has had. */
+export async function familySessions(guardianId: string, limit = 8) {
+  const [upcoming, counts] = await Promise.all([
+    db
+      .select({ id: bookings.id, startsAt: bookings.startsAt, format: bookings.format, status: bookings.status, learnerId: bookings.learnerId, learner: learners.fullName, title: packages.title, subject: subjects.name, tutor: users.displayName, tutorFull: users.fullName })
+      .from(bookings)
+      .innerJoin(packages, eq(packages.id, bookings.packageId))
+      .innerJoin(subjects, eq(subjects.id, packages.subjectId))
+      .innerJoin(users, eq(users.id, bookings.tutorId))
+      .leftJoin(learners, eq(learners.id, bookings.learnerId))
+      .where(and(eq(bookings.studentId, guardianId), inArray(bookings.status, ["pending_payment", "confirmed"]), gte(bookings.endsAt, new Date())))
+      .orderBy(asc(bookings.startsAt))
+      .limit(limit),
+    db
+      .select({ learnerId: bookings.learnerId, upcoming: sql<number>`count(*) filter (where ${bookings.status} = 'confirmed' and ${bookings.endsAt} >= now())::int`, completed: sql<number>`count(*) filter (where ${bookings.status} = 'completed')::int` })
+      .from(bookings)
+      .where(eq(bookings.studentId, guardianId))
+      .groupBy(bookings.learnerId),
+  ]);
+  return { upcoming: upcoming.map((r) => ({ ...r, tutor: r.tutor ?? r.tutorFull.split(" ")[0] })), byLearner: new Map(counts.map((c) => [c.learnerId, c])) };
+}
+
 /* ---------------- detail ---------------- */
 
 export async function getBookingDetail(bookingId: string, viewer: { id: string; side: "student" | "tutor" }) {

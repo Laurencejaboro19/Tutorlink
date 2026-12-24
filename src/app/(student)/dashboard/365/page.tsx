@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
-import { Icon } from "@/components/badge-art";
 import { Celebration } from "@/components/celebration";
 import { ActivityStrip, BadgeGrid, Fact, StreakRing } from "@/components/streak";
 import { Alert, Badge, ButtonLink, Card, CardHeader, Checkbox, Field, Input, PageHeader } from "@/components/ui";
@@ -10,7 +9,8 @@ import { DIFFICULTY_LABEL, userBestScores } from "@/server/challenges";
 import { todaysChallenge } from "@/server/daily-challenge";
 import { achievementsOf, activityStrip, engagementSummary, learningProfile, levelGroup, LEVEL_GROUP_LABEL, listMilestones, pendingCelebration, protectionHistory, recentActivity } from "@/server/engagement";
 import { activityCodeAction, autoProtectAction, protectStreakAction } from "@/server/engagement-actions";
-import { GAME_KEYS, GAMES, gameLocks } from "@/server/games";
+import { gameLocks } from "@/server/games";
+import { badgeShelf, GameGrid } from "./parts";
 
 export const metadata = { title: "TutorLink 365" };
 export const dynamic = "force-dynamic";
@@ -24,11 +24,7 @@ export default async function Learn365Page() {
   const [s, strip, history, tokens, milestones, badges, today, locks, party] = await Promise.all([engagementSummary(user.id), activityStrip(user.id), recentActivity(user.id, 12), protectionHistory(user.id, 10), listMilestones(), achievementsOf(user.id), todaysChallenge(user, profile), gameLocks(user.id), pendingCelebration(user.id)]);
   const scores = await userBestScores(user.id, [today.main, ...today.more].filter((c) => c !== null).map((c) => c.id));
   const mainDone = today.main ? scores.get(today.main.id) : undefined;
-  const got = new Map(badges.map((b) => [b.badgeKey, b]));
-  const shelf = [
-    ...milestones.filter((m) => m.active || got.has(m.badgeKey)).map((m) => ({ id: `m${m.days}`, title: m.badgeName ?? m.title, icon: m.icon, tone: m.tone, achievedAt: got.get(m.badgeKey)?.achievedAt ?? null, note: got.has(m.badgeKey) ? formatDate(got.get(m.badgeKey)!.achievedAt) : `${m.days} days${Number(m.rewardNgn) > 0 ? ` · ${Number(m.rewardNgn).toLocaleString("en-NG")} credits` : ""}` })),
-    ...badges.filter((b) => b.days === null).map((b) => ({ id: b.id, title: b.title, icon: b.icon, tone: b.tone, achievedAt: b.achievedAt, note: formatDate(b.achievedAt) })),
-  ];
+  const shelf = badgeShelf(milestones, badges);
 
   return (
     <>
@@ -124,27 +120,7 @@ export default async function Learn365Page() {
       )}
 
       <h2 className="mb-3 mt-8 text-lg font-semibold text-ink-900">Games</h2>
-      <ul className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {GAME_KEYS.map((k) => {
-          const g = GAMES[k];
-          const lock = locks.get(k);
-          const locked = lock && !lock.unlocked;
-          return (
-            <li key={k}>
-              <Link href={locked ? "/dashboard/credits#rewards" : `/dashboard/365/play/${k}`} className="tl-card tl-card-hover flex h-full items-start gap-3 p-4">
-                <span className={`mt-0.5 rounded-[var(--radius-md)] p-2 ${locked ? "bg-ink-100 text-ink-500" : "bg-brand-50 text-brand-600"}`}>
-                  <Icon name={g.icon} size={24} />
-                </span>
-                <span>
-                  <span className="block font-semibold text-ink-900">{g.name}</span>
-                  <span className="block text-sm text-ink-600">{g.description}</span>
-                  {locked && <span className="mt-1 block text-xs font-semibold text-teal-600">Unlock for {Number(lock.costNgn).toLocaleString("en-NG")} credits</span>}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <GameGrid locks={locks} />
 
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <h2 className="text-lg font-semibold text-ink-900">Badges and milestones</h2>

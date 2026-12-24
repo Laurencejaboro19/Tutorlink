@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { activeHref } from "@/lib/nav-active";
+import type { NavGroup } from "@/lib/navigation";
+import { Chevron, NavIcon } from "./nav-icon";
 import { Avatar, buttonClass, cn } from "./ui";
 
-export type DrawerItem = { href: string; label: string; exact?: boolean };
-export type DrawerGroup = { label: string; items: DrawerItem[] };
 export type DrawerUser = { name: string; email: string; avatarUrl: string | null; roles: string };
 
 const CLOSE_MS = 200;
@@ -18,7 +18,7 @@ const CLOSE_MS = 200;
  * blurred, and a blurred parent traps anything "fixed" inside itself, which is what once left this
  * menu with no height. The browser supplies the focus trap, Escape and the inert page behind.
  */
-export function NavDrawer({ groups, user, footer, className }: { groups: DrawerGroup[]; user: DrawerUser | null; footer: ReactNode; className?: string }) {
+export function NavDrawer({ groups, user, footer, className }: { groups: NavGroup[]; user: DrawerUser | null; footer: ReactNode; className?: string }) {
   const pathname = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
@@ -52,6 +52,8 @@ export function NavDrawer({ groups, user, footer, className }: { groups: DrawerG
 
   const all = groups.flatMap((g) => g.items);
   const current = activeHref(pathname, all);
+  // Opens on the group that holds this page; the last one wins, so an admin page opens Administration.
+  const opened = (groups.filter((g) => g.items.some((i) => i.href === current)).at(-1) ?? groups[0])?.key;
 
   return (
     <div className={className}>
@@ -112,7 +114,7 @@ export function NavDrawer({ groups, user, footer, className }: { groups: DrawerG
               </div>
               <nav className="flex-1 overflow-y-auto overscroll-contain px-3 py-3" aria-label="Menu">
                 {groups.map((g) => (
-                  <Group key={g.label} group={g} current={current} startOpen={groups.length === 1 || g.items.some((i) => i.href === current) || (!current && g === groups[0])} onNavigate={close} />
+                  <Group key={g.key} group={g} current={current} startOpen={g.key === opened} onNavigate={close} />
                 ))}
               </nav>
               <div className="border-t border-ink-100 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>
@@ -124,29 +126,29 @@ export function NavDrawer({ groups, user, footer, className }: { groups: DrawerG
   );
 }
 
-function Group({ group, current, startOpen, onNavigate }: { group: DrawerGroup; current: string | null; startOpen: boolean; onNavigate: () => void }) {
+function Group({ group, current, startOpen, onNavigate }: { group: NavGroup; current: string | null; startOpen: boolean; onNavigate: () => void }) {
   const [expanded, setExpanded] = useState(startOpen);
-  const id = `menu-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const here = group.items.some((i) => i.href === current);
+  const id = `menu-${group.key}`;
   return (
     <div className="border-b border-ink-100 py-1 last:border-0">
       <button type="button" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded} aria-controls={id} className="flex min-h-12 w-full items-center gap-3 rounded-[var(--radius-md)] px-3 text-left text-[15px] font-semibold text-ink-900 hover:bg-ink-100">
+        <NavIcon name={group.icon} className={here ? "text-brand-600" : "text-ink-500"} />
         <span className="flex-1">{group.label}</span>
-        {here && !expanded && <span className="h-2 w-2 rounded-full bg-brand-600" aria-label="Contains this page" role="img" />}
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={cn("text-ink-500 transition-transform", expanded && "rotate-180")}>
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Chevron open={expanded} />
       </button>
       <ul id={id} hidden={!expanded} className="pb-2">
-        {group.items.map((i) => (
+        {group.items.map((i, n) => (
           <li key={i.href}>
+            {i.section && i.section !== group.items[n - 1]?.section && <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-500">{i.section}</p>}
             <Link
               href={i.href}
               prefetch={false}
               onClick={onNavigate}
               aria-current={i.href === current ? "page" : undefined}
-              className={cn("flex min-h-11 items-center rounded-[var(--radius-md)] px-3 text-[15px]", i.href === current ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-700 hover:bg-ink-100 hover:text-ink-900")}
+              className={cn("flex min-h-11 items-center gap-3 rounded-[var(--radius-md)] py-2 pl-5 pr-3 text-[15px]", i.href === current ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-700 hover:bg-ink-100 hover:text-ink-900")}
             >
+              <NavIcon name={i.icon} size={18} className={i.href === current ? undefined : "text-ink-500"} />
               {i.label}
             </Link>
           </li>

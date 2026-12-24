@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import "./env";
 import { totpAt, currentCounter } from "../src/lib/totp";
 import { PASSWORD, TOTP_SECRET, emailOf } from "./accounts";
-import { as, openMenu, PHONE } from "./helpers";
+import { as, expectNoSidewaysScroll, openMenu, PHONE } from "./helpers";
 import type { Page } from "@playwright/test";
 
 async function signIn(page: Page, email: string) {
@@ -51,11 +51,18 @@ test("an invited admin goes straight to Admin without choosing student or tutor"
 });
 
 test("the way into Admin and Sign out is on screen at every width", async ({ browser }) => {
-  for (const width of [320, 360, 412, 600, 768, 820, 1024, 1180, 1279, 1280, 1440]) {
+  for (const width of [320, 360, 412, 600, 768, 820, 1023, 1024, 1180, 1280, 1440]) {
     const { page, context } = await as(browser, "everything", { width, height: 800 });
     await page.goto("/dashboard");
-    await expect(page.locator("header").getByRole("link", { name: "Admin", exact: true }).filter({ visible: true })).toHaveCount(1);
-    if (!(await page.getByRole("button", { name: "Sign out" }).filter({ visible: true }).count())) await openMenu(page);
+    await expectNoSidewaysScroll(page);
+    const header = page.locator("header");
+    if (width < 1024) {
+      await expect(header.getByRole("link", { name: "Admin", exact: true })).toBeVisible();
+      await openMenu(page);
+    } else {
+      await expect(header.getByRole("button", { name: "Administration" })).toBeVisible();
+      await header.getByRole("button", { name: /Your account/ }).click();
+    }
     await expect(page.getByRole("button", { name: "Sign out" }).filter({ visible: true })).toHaveCount(1);
     await context.close();
   }
@@ -65,7 +72,7 @@ test("a student sees no Admin link and cannot open an admin page", async ({ brow
   const { page } = await as(browser, "student", PHONE);
   await page.goto("/dashboard");
   const menu = await openMenu(page);
-  await expect(menu.getByText("Admin", { exact: false })).toHaveCount(0);
+  await expect(menu.getByText("Admin")).toHaveCount(0);
   await page.goto("/admin/users");
   await expect(page).toHaveURL(/\/dashboard$/);
 });

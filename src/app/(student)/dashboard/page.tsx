@@ -4,35 +4,40 @@ import { MomentCard } from "@/components/moment";
 import { Celebration } from "@/components/celebration";
 import { Streak365Card } from "@/components/streak";
 import { VerificationCards } from "@/components/verification";
-import { requireStudent } from "@/lib/auth";
+import { getCurrentUser, requireStudent, type CurrentUser } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
-import { formatDateTime, relativeDays } from "@/lib/time";
+import { formatDateTime, greeting, relativeDays } from "@/lib/time";
 import { countStudentBookings, nextSession } from "@/server/booking-queries";
 import { creditBalance, formatCredits } from "@/server/credits";
 import { todaysChallenge } from "@/server/daily-challenge";
 import { engagementSummary, learningProfile, pendingCelebration } from "@/server/engagement";
 import { unreadCount } from "@/server/chat";
-import { listWards } from "@/server/learners";
 import { verificationState } from "@/server/access";
+import { GuardianHome } from "./guardian-home";
 
-export const metadata = { title: "Student overview" };
 export const dynamic = "force-dynamic";
 
-export default async function StudentDashboardPage() {
+export async function generateMetadata() {
+  return { title: (await getCurrentUser())?.isGuardian ? "Family overview" : "Student overview" };
+}
+
+/** A parent or guardian gets a page about their children; everyone else gets their own learning. */
+export default async function DashboardPage() {
   const user = await requireStudent();
+  return user.isGuardian ? <GuardianHome user={user} /> : <StudentHome user={user} />;
+}
+
+async function StudentHome({ user }: { user: CurrentUser }) {
   const [profile, engagement, party] = await Promise.all([learningProfile(user.id), engagementSummary(user.id), pendingCelebration(user.id)]);
   const today = engagement.doneToday ? null : (await todaysChallenge(user, profile)).main;
-  const [next, counts, credits, unread, wards, verification] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), user.isGuardian ? listWards(user.id) : Promise.resolve([]), verificationState(user)]);
+  const [next, counts, credits, unread, verification] = await Promise.all([nextSession(user.id, "student"), countStudentBookings(user.id), creditBalance(user.id), unreadCount(user.id), verificationState(user)]);
   const first = user.displayName ?? user.fullName.split(" ")[0];
-  const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-
   return (
     <>
       {party && <Celebration title={party.title} days={party.days} credits={Number(party.rewardNgn)} tokens={party.tokens} icon={party.icon} tone={party.tone} />}
       <MomentCard />
       <PageHeader
-        title={`${greeting}, ${first}`}
+        title={`${greeting()}, ${first}`}
         description="Your sessions, credits and quick links."
         action={
           <Link href="/tutors" className={buttonClass("primary", "sm")}>
@@ -40,21 +45,13 @@ export default async function StudentDashboardPage() {
           </Link>
         }
       />
-      {/* A parent only needs the guardian check; it covers booking for themselves too. */}
-      <VerificationCards states={verification} only={user.isGuardian ? ["guardian"] : ["student"]} className="mb-6" />
+      <VerificationCards states={verification} only={["student"]} className="mb-6" />
       <Streak365Card s={engagement} credits={formatCredits(credits)} challengeHref={today ? `/challenges/${today.id}` : "/dashboard/365"} />
-      {(unread > 0 || wards.length > 0) && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {unread > 0 && (
-            <Link href="/messages" className={buttonClass("outline", "sm")}>
-              {unread} unread message{unread === 1 ? "" : "s"}
-            </Link>
-          )}
-          {wards.length > 0 && (
-            <Link href="/dashboard/learners" className={buttonClass("outline", "sm")}>
-              Your learners: {wards.map((w) => w.fullName.split(" ")[0]).join(", ")}
-            </Link>
-          )}
+      {unread > 0 && (
+        <div className="mb-4">
+          <Link href="/messages" className={buttonClass("outline", "sm")}>
+            {unread} unread message{unread === 1 ? "" : "s"}
+          </Link>
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

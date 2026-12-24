@@ -1,4 +1,4 @@
-import { AppHeader, SiteFooter, Workspace, studentNav } from "@/components/shell";
+import { AppHeader, SiteFooter, Workspace } from "@/components/shell";
 import { requireStudent } from "@/lib/auth";
 
 export default async function StudentLayout({ children }: { children: React.ReactNode }) {
@@ -6,7 +6,7 @@ export default async function StudentLayout({ children }: { children: React.Reac
   return (
     <>
       <AppHeader user={user} />
-      <Workspace nav={studentNav} title={user.isGuardian ? "Family & learning" : "Student"}>
+      <Workspace user={user} area="student" title={user.isGuardian ? "Family & learning" : "Student"}>
         {children}
       </Workspace>
       <SiteFooter />

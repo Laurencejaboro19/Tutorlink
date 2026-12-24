@@ -141,6 +141,19 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
   return succeed({ redirectTo: now.onboardingStep !== "complete" ? "/onboarding" : (safeRedirectPath(next) ?? homeHref(now)) });
 }
 
+/** Ends this device's session and nothing else. The button behind it confirms first. */
+export async function signOutAction(): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    await destroySession();
+    if (user) await audit({ actorId: user.id, action: "auth.logout", targetType: "user", targetId: user.id });
+    return succeed();
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Plain form version, for pages that must work before their scripts have loaded. */
 export async function logoutAction() {
   await destroySession();
   redirect("/");

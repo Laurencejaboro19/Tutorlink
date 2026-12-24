@@ -1,4 +1,4 @@
-import { AppHeader, SiteFooter, Workspace, tutorNav } from "@/components/shell";
+import { AppHeader, SiteFooter, Workspace } from "@/components/shell";
 import { requireTutor } from "@/lib/auth";
 
 export default async function TutorLayout({ children }: { children: React.ReactNode }) {
@@ -6,7 +6,7 @@ export default async function TutorLayout({ children }: { children: React.ReactN
   return (
     <>
       <AppHeader user={user} />
-      <Workspace nav={tutorNav} title="Tutor">
+      <Workspace user={user} area="tutor" title="Tutor">
         {children}
       </Workspace>
       <SiteFooter />

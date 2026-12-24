@@ -32,6 +32,7 @@ test("the menu closes with the button, Escape, a tap outside, and after choosing
   await expect(menu).toBeHidden();
 
   menu = await openMenu(page);
+  await menu.getByRole("button", { name: "Communication" }).click();
   await menu.getByRole("link", { name: "Messages" }).click();
   await expect(page).toHaveURL(/\/messages$/);
   await expect(menu).toBeHidden();
@@ -47,6 +48,24 @@ test("the page behind cannot scroll or take focus while the menu is open", async
     await page.keyboard.press("Tab");
     const outside = await menu.evaluate((m) => document.activeElement !== document.body && !m.contains(document.activeElement));
     expect(outside).toBe(false);
+  }
+});
+
+test("every page in the drawer can be reached and opens without an error, for each role", async ({ browser }) => {
+  test.setTimeout(90_000);
+  for (const role of ["student", "guardian", "tutor", "support", "super"] as const) {
+    const { page, context } = await as(browser, role, PHONE);
+    await page.goto("/notifications");
+    const menu = await openMenu(page);
+    const hrefs = await menu.locator("nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
+    expect(hrefs.length, role).toBeGreaterThan(5);
+    await Promise.all(
+      [...new Set(hrefs)].map(async (href) => {
+        const r = await context.request.get(href, { maxRedirects: 0 });
+        expect([r.status(), r.headers().location], `${role} ${href}`).toEqual([200, undefined]);
+      }),
+    );
+    await context.close();
   }
 });
 
