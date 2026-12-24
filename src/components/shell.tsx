@@ -69,7 +69,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
             ))}
           </nav>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 min-[360px]:gap-2">
           {user ? (
             <>
               <Link href="/notifications" className="relative rounded-full p-2 text-ink-600 hover:bg-ink-100" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
@@ -91,7 +91,7 @@ export async function AppHeader({ user }: { user: CurrentUser | null }) {
             </div>
           )}
           {user?.adminRole && (
-            <Link href={homeHref(user)} className="inline-flex h-9 items-center rounded-full bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-800 lg:hidden">
+            <Link href={homeHref(user)} className="inline-flex h-9 items-center rounded-full bg-brand-600 px-2.5 text-sm min-[360px]:px-3 font-semibold text-white hover:bg-brand-800 lg:hidden">
               Admin
             </Link>
           )}
