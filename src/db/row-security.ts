@@ -51,6 +51,7 @@ export const MEMBER_POLICIES: Record<string, string> = {
   product_deliveries: "exists (select 1 from product_orders o where o.id = order_id)",
   product_downloads: "user_id = tl_me()",
   copyright_claims: "reporter_id = tl_me()",
+  account_requests: "user_id = tl_me()",
 };
 
 /** Public catalogue tables a member query may join to. */

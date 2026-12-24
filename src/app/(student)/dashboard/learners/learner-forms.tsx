@@ -62,17 +62,26 @@ function CourseChoices({ courses, selected }: { courses: Course[]; selected: num
   );
 }
 
-function LearnerFields({ v, levels, courses, adult }: { v: LearnerValues; levels: Level[]; courses: Course[]; adult: boolean }) {
+function LearnerFields({ v, levels, courses, adult, nameElsewhere }: { v: LearnerValues; levels: Level[]; courses: Course[]; adult: boolean; nameElsewhere?: boolean }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Full name" name="fullName" required>
-        <Input id="fullName" name="fullName" defaultValue={v.fullName ?? ""} maxLength={120} required />
-        <FieldError name="fullName" />
-      </Field>
-      <Field label="Date of birth" name="dateOfBirth" help={adult ? "Optional. Used to confirm you are 18 or older." : "Used to match age-appropriate tutors. Only guardians and reviewers see it."}>
-        <Input id="dateOfBirth" name="dateOfBirth" type="date" defaultValue={v.dateOfBirth ?? ""} />
-        <FieldError name="dateOfBirth" />
-      </Field>
+      {nameElsewhere ? (
+        <>
+          <input type="hidden" name="fullName" value={v.fullName ?? ""} />
+          <input type="hidden" name="dateOfBirth" value={v.dateOfBirth ?? ""} />
+        </>
+      ) : (
+        <>
+          <Field label="Full name" name="fullName" required>
+            <Input id="fullName" name="fullName" defaultValue={v.fullName ?? ""} maxLength={120} required />
+            <FieldError name="fullName" />
+          </Field>
+          <Field label="Date of birth" name="dateOfBirth" help={adult ? "Optional. Used to confirm you are 18 or older." : "Used to match age-appropriate tutors. Only guardians and reviewers see it."}>
+            <Input id="dateOfBirth" name="dateOfBirth" type="date" defaultValue={v.dateOfBirth ?? ""} />
+            <FieldError name="dateOfBirth" />
+          </Field>
+        </>
+      )}
       <Field label="Class or level" name="educationLevelId">
         <Select id="educationLevelId" name="educationLevelId" defaultValue={v.educationLevelId ?? ""}>
           <option value="">Choose…</option>
@@ -116,10 +125,11 @@ function LearnerFields({ v, levels, courses, adult }: { v: LearnerValues; levels
   );
 }
 
-export function SelfLearnerForm({ v, levels, courses }: { v: LearnerValues; levels: Level[]; courses: Course[] }) {
+/** `part="learning"` leaves out the name and date of birth, for a page that already asks for them. */
+export function SelfLearnerForm({ v, levels, courses, part }: { v: LearnerValues; levels: Level[]; courses: Course[]; part?: "learning" }) {
   return (
     <ActionForm action={saveSelfLearnerAction} submitLabel="Save my learning profile" className="space-y-4">
-      <LearnerFields v={v} levels={levels} courses={courses} adult />
+      <LearnerFields v={v} levels={levels} courses={courses} adult nameElsewhere={part === "learning"} />
     </ActionForm>
   );
 }
@@ -216,7 +226,9 @@ export function EvidenceForm({ learnerId, kind }: { learnerId: string; kind: "gu
       <Field
         label={kind === "guardianship" ? "Proof you can act for this learner" : "Proof of the learner's age"}
         name="document"
-        help={kind === "guardianship" ? "Birth certificate naming you, an adoption or court order, or a school letter. PDF, JPG or PNG." : "Birth certificate or a school record showing the date of birth. PDF, JPG or PNG."}
+        help={
+          kind === "guardianship" ? "Birth certificate naming you, an adoption or court order, or a school letter. PDF, JPG or PNG." : "Birth certificate or a school record showing the date of birth. PDF, JPG or PNG."
+        }
       >
         <Input id={`doc-${kind}-${learnerId}`} name="document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />
         <FieldError name="document" />

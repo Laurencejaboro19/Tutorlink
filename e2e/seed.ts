@@ -9,7 +9,7 @@ async function main() {
   const { db, pool } = await import("../src/db");
   const { adminInvites, sessions, tutorProfiles, users, verificationProfiles } = await import("../src/db/schema");
   const { encryptSecret } = await import("../src/lib/crypto");
-  await db.execute(sql`truncate users, admin_invites, rate_limits cascade`);
+  await db.execute(sql`truncate users, admin_invites, rate_limits, learners cascade`);
   const city = await db.query.cities.findFirst();
   const passwordHash = await hash(PASSWORD, { memoryCost: 19456, timeCost: 2, parallelism: 1 });
   const base = { passwordHash, emailVerifiedAt: new Date(), cityId: city?.id, lgaId: city?.lgaId };

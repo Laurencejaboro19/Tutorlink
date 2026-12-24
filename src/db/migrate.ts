@@ -1,8 +1,10 @@
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { backUpBeforeMigrations } from "./backup";
 import { db, pool } from "./index";
 import { applyRowSecurity } from "./row-security";
 
 async function main() {
+  for (const line of await backUpBeforeMigrations(pool)) console.log("backup:", line);
   await migrate(db, { migrationsFolder: "./drizzle" });
   // A database that refuses to create the restricted role still works: the app's own checks
   // stay in force and the Platform health page says so.

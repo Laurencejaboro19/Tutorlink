@@ -3,6 +3,7 @@ import { Badge, Card, CardHeader, PageHeader, Stat, buttonClass } from "@/compon
 import { MomentCard } from "@/components/moment";
 import { Celebration } from "@/components/celebration";
 import { Streak365Card } from "@/components/streak";
+import { ProfileNudge } from "@/components/profile-progress";
 import { VerificationCards } from "@/components/verification";
 import { getCurrentUser, requireStudent, type CurrentUser } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
@@ -46,6 +47,7 @@ async function StudentHome({ user }: { user: CurrentUser }) {
         }
       />
       <VerificationCards states={verification} only={["student"]} className="mb-6" />
+      <ProfileNudge user={user} />
       <Streak365Card s={engagement} credits={formatCredits(credits)} challengeHref={today ? `/challenges/${today.id}` : "/dashboard/365"} />
       {unread > 0 && (
         <div className="mb-4">

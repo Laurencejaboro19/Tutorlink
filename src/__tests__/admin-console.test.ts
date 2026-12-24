@@ -1,3 +1,4 @@
+import { setAdminRole } from "@/server/admin";
 import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -192,7 +193,8 @@ describe("admin invitations", () => {
     expect(await roleOf(u.id)).toBe("admin");
     expect(await db.$count(schema.auditLogs, eq(schema.auditLogs.action, "admin.invite_accepted"))).toBe(1);
     // taking the role away sticks: neither signing in nor a new release gives it back
-    await db.update(schema.users).set({ adminRole: null }).where(eq(schema.users.id, u.id));
+    const boss = await createUser({ adminRole: "super" });
+    await setAdminRole({ id: boss.id, adminRole: "super" }, u.id, null);
     expect(await db.transaction((tx) => acceptInvite(tx, u.id))).toBeNull();
     expect(await importSetupInvites("second@example.com:admin")).toEqual({ added: 0, accepted: 0 });
   });

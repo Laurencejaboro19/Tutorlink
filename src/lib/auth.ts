@@ -238,7 +238,9 @@ export async function assertAdmin(need?: Permission | Permission[]): Promise<Adm
 
 /* ---------- one-time tokens (email verification / password reset) ---------- */
 
-export async function issueOneTimeToken(userId: string, purpose: "verify_email" | "reset_password", ttlMinutes = 60) {
+export type TokenPurpose = (typeof oneTimeTokens.purpose.enumValues)[number];
+
+export async function issueOneTimeToken(userId: string, purpose: TokenPurpose, ttlMinutes = 60) {
   const token = randomToken(24);
   await db.insert(oneTimeTokens).values({
     userId,
@@ -249,7 +251,7 @@ export async function issueOneTimeToken(userId: string, purpose: "verify_email" 
   return token;
 }
 
-export async function consumeOneTimeToken(token: string, purpose: "verify_email" | "reset_password") {
+export async function consumeOneTimeToken(token: string, purpose: TokenPurpose) {
   return db.transaction(async (tx) => {
     const row = await tx.query.oneTimeTokens.findFirst({
       where: and(eq(oneTimeTokens.tokenHash, sha256(token)), eq(oneTimeTokens.purpose, purpose), isNull(oneTimeTokens.usedAt), gt(oneTimeTokens.expiresAt, new Date())),

@@ -26,6 +26,7 @@ import {
   uniqueIndex,
   uuid,
   varchar,
+  check,
 } from "drizzle-orm/pg-core";
 
 /* ------------------------------------------------------------------ */
@@ -203,6 +204,17 @@ export const users = pgTable(
     pushPrefs: jsonb("push_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
     // Appearance: "light" | "dark" | "system". Synced to the browser so it follows the user across devices.
     themePref: varchar("theme_pref", { length: 8 }).notNull().default("system"),
+    // Same shape again, for the red badge in the app. The notification itself is always kept.
+    inAppPrefs: jsonb("in_app_prefs").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
+    // How dates and times are written for this person: see lib/time.ts. Streak days always follow Lagos.
+    dateFormat: varchar("date_format", { length: 12 }).notNull().default("medium"),
+    timeFormat: varchar("time_format", { length: 4 }).notNull().default("24"),
+    // See lib/privacy.ts for the choices and their defaults; an absent key means the default.
+    privacy: jsonb("privacy").$type<Record<string, string | boolean>>().notNull().default(sql`'{}'::jsonb`),
+    // A new address waiting for its confirmation link. `email` changes only once it is opened.
+    pendingEmail: varchar("pending_email", { length: 254 }),
+    // Paused by the person themselves: hidden from others until they sign in again.
+    deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
     // Admin two-step sign-in (TOTP). Secret is AES-GCM encrypted (lib/crypto); recovery codes are sha256 hashes.
     mfaSecret: text("mfa_secret"),
     mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
@@ -241,7 +253,7 @@ export const sessions = pgTable(
   (t) => [uniqueIndex("sessions_token_hash_uq").on(t.tokenHash), index("sessions_user_idx").on(t.userId)],
 );
 
-export const tokenPurposeEnum = pgEnum("token_purpose", ["verify_email", "reset_password"]);
+export const tokenPurposeEnum = pgEnum("token_purpose", ["verify_email", "reset_password", "change_email"]);
 
 export const oneTimeTokens = pgTable(
   "one_time_tokens",
@@ -257,6 +269,35 @@ export const oneTimeTokens = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("one_time_tokens_hash_uq").on(t.tokenHash), index("one_time_tokens_user_idx").on(t.userId, t.purpose)],
+);
+
+/**
+ * Requests about an account that need a decision or a record: a verified person asking to correct
+ * their name or date of birth, a copy of their data, deactivation, deletion. The verification
+ * record itself is never touched by a request.
+ */
+export const accountRequests = pgTable(
+  "account_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 24 }).notNull(), // identity_change | data_copy | deactivation | deletion
+    status: varchar("status", { length: 12 }).notNull().default("open"), // open | done | declined | cancelled
+    details: jsonb("details").$type<Record<string, string | null>>().notNull().default(sql`'{}'::jsonb`),
+    reason: text("reason"),
+    decisionNote: text("decision_note"),
+    handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("account_requests_one_open_uq").on(t.userId, t.kind).where(sql`status = 'open'`),
+    index("account_requests_open_idx").on(t.status, t.kind, t.createdAt),
+    check("account_requests_kind_ck", sql`${t.kind} in ('identity_change', 'data_copy', 'deactivation', 'deletion')`),
+    check("account_requests_status_ck", sql`${t.status} in ('open', 'done', 'declined', 'cancelled')`),
+  ],
 );
 
 /* ------------------------------------------------------------------ */

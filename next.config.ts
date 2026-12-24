@@ -78,7 +78,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Private areas and API responses must never be cached by shared proxies.
-        source: "/((?:api(?!/library/app/)|admin|account|dashboard|tutor|guardian|library|messages|play|publishing|support|verify|receipts|notifications).*)",
+        source: "/((?:api(?!/library/app/)|admin|account|dashboard|tutor|guardian|library|messages|play|profile|settings|security|onboarding|book|publishing|support|verify|receipts|notifications).*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
     ];

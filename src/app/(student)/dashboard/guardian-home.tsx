@@ -3,6 +3,7 @@ import { Celebration } from "@/components/celebration";
 import { MomentCard } from "@/components/moment";
 import { Streak365Card } from "@/components/streak";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, PageHeader, Stat, buttonClass } from "@/components/ui";
+import { ProfileNudge } from "@/components/profile-progress";
 import { VerificationCards } from "@/components/verification";
 import type { CurrentUser } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
@@ -43,6 +44,7 @@ export async function GuardianHome({ user }: { user: CurrentUser }) {
         }
       />
       <VerificationCards states={verification} only={["guardian"]} className="mb-6" />
+      <ProfileNudge user={user} />
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Children and wards" value={wards.length} tone="brand" />
         <Stat label="Upcoming sessions" value={counts.upcoming} />

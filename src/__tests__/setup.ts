@@ -89,6 +89,7 @@ const NON_REFERENCE_TABLES = [
   "tutor_exams",
   "tutor_subjects",
   "tutor_profiles",
+  "account_requests",
   "one_time_tokens",
   "sessions",
   "users",

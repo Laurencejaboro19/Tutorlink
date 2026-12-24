@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, Card, CardHeader, PageHeader, Stat, StarRating, buttonClass } from "@/components/ui";
 import { MomentCard } from "@/components/moment";
+import { ProfileNudge } from "@/components/profile-progress";
 import { VerificationCards } from "@/components/verification";
 import { requireTutor } from "@/lib/auth";
 import { formatNgn } from "@/lib/money";
@@ -46,6 +47,7 @@ export default async function TutorDashboardPage() {
         }
       />
       <VerificationCards states={verification} only={["tutor"]} className="mb-6" />
+      <ProfileNudge user={user} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Upcoming sessions" value={counts.upcoming} />
         <Stat label="Awaiting acknowledgement" value={counts.pendingAck} hint={counts.pendingAck ? "Respond fast to protect your ranking" : "Nothing pending"} tone={counts.pendingAck ? "brand" : undefined} />

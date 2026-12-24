@@ -328,6 +328,14 @@ export async function verificationState(user: { id: string; isTutor: boolean; is
 /* Decisions                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Has our team accepted who this person is? Their name and date of birth then change only through a review. */
+export async function isIdentityChecked(userId: string, exec: Exec = db): Promise<boolean> {
+  const [row] = await exec
+    .select({ yes: sql<boolean>`exists (select 1 from ${verificationProfiles} p where p.user_id = ${userId} and p.approved_at is not null) or exists (select 1 from ${verificationRequests} r where r.user_id = ${userId} and r.kind = 'identity' and r.status = 'verified')` })
+    .from(sql`(select 1) one`);
+  return row.yes;
+}
+
 export async function isVerified(userId: string, roles: VerifyRole[], exec: Exec = db): Promise<boolean> {
   const rows = await exec
     .select({ status: verificationProfiles.status, expiresAt: verificationProfiles.expiresAt })

@@ -35,6 +35,7 @@ export const ADMIN_SECTIONS: { section: string; items: AdminEntry[] }[] = [
     items: [
       { href: "/admin/verification", label: "Verification queue", icon: "shield", perm: ["verification.review"], exact: true },
       { href: "/admin/verification/people", label: "Verified access", icon: "check", perm: ["verification.review"] },
+      { href: "/admin/requests", label: "Correction requests", icon: "pen", perm: ["verification.review"] },
       { href: "/admin/verification/rules", label: "Verification rules", icon: "sliders", perm: ["verification.configure"] },
     ],
   },
@@ -165,6 +166,7 @@ export function navGroups(p: NavPerson): NavGroup[] {
       label: "Account",
       icon: "user",
       items: [
+        { href: "/profile", label: "My profile", icon: "user" },
         { href: "/account", label: "Account settings", icon: "gear" },
         ...(p.isStudent || p.isTutor ? [{ href: "/verify", label: "Verification", icon: "shield" }] : []),
         ...(p.isStudent ? [{ href: "/dashboard/payments", label: "Payments & receipts", icon: "receipt" }] : []),

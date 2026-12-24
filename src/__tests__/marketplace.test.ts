@@ -10,6 +10,7 @@ process.env.UPLOADS_DIR = DIR;
 vi.mock("@/server/flutterwave", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/server/flutterwave")>()), initializePayment: vi.fn(async () => ({ link: "https://checkout.flutterwave.test/x" })), verifyTransaction: vi.fn(), verifyByReference: vi.fn(), refundTransaction: vi.fn(async () => ({ id: 77, status: "completed" })) }));
 
 import { db } from "@/db";
+import { allowAdminChange } from "@/db/admin-change";
 import { asMember } from "@/db/member";
 import { auditLogs, bookings, creditEntries, ledgerEntries, payments, productCategories, productIssues, productOrders, products, refunds, subscriptions, users, verificationProfiles } from "@/db/schema";
 import { openStored } from "@/lib/blob";
@@ -106,7 +107,10 @@ describe("who may sell", () => {
     await expect(submitProduct(s.id, p.id, false)).rejects.toThrow(/right/);
     await submitProduct(s.id, p.id, true);
     await expect(updateProduct(s.id, p.id, details())).rejects.toThrow(/reviewed/);
-    await db.update(users).set({ adminRole: "super" }).where(eq(users.id, s.id));
+    await db.transaction(async (tx) => {
+      await allowAdminChange(tx, "setup");
+      await tx.update(users).set({ adminRole: "super" }).where(eq(users.id, s.id));
+    });
     await expect(decideProduct(boss(s.id), p.id, true, "")).rejects.toThrow(/Someone else/);
     expect(await code(db.update(products).set({ status: "published", liveVersion: 1 }).where(eq(products.id, p.id)))).toBe("TLV01");
     await expect(decideProduct(boss(staff.id), p.id, false, "")).rejects.toThrow();

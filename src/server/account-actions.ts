@@ -1,6 +1,7 @@
 "use server";
 
 import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -29,6 +30,26 @@ export async function updateContactAction(_prev: R, formData: FormData): Promise
     if (parsed.data.phone !== user.phone) await syncVerification(tx, user.id, { actorId: user.id });
   });
   return succeed(undefined, "Saved.");
+}
+
+export async function updatePhoneAction(_prev: R, formData: FormData): Promise<R> {
+  try {
+    const user = await assertUser();
+    const parsed = parseForm(contactSchema.pick({ phone: true }), formData);
+    if ("fieldErrors" in parsed) return fail(parsed.error, parsed.fieldErrors);
+    const phone = parsed.data.phone;
+    if (phone !== user.phone) {
+      await db.transaction(async (tx) => {
+        await tx.update(users).set({ phone, updatedAt: new Date() }).where(eq(users.id, user.id));
+        await syncVerification(tx, user.id, { actorId: user.id });
+        await audit({ actorId: user.id, action: "profile.phone_updated", targetType: "user", targetId: user.id }, tx);
+      });
+    }
+    revalidatePath("/profile");
+    return succeed(undefined, "Your phone number is saved.");
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 /**

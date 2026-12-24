@@ -1,4 +1,5 @@
 import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { allowAdminChange } from "./admin-change";
 import { db } from "./index";
 import { adminInvites, auditLogs, users } from "./schema";
 import { isAdminRole, type AdminRole } from "../lib/permissions";
@@ -22,6 +23,7 @@ export async function acceptInvite(tx: Exec, userId: string): Promise<AdminRole 
     .for("update");
   if (!inv) return null;
   await tx.update(adminInvites).set({ acceptedAt: new Date(), acceptedBy: userId }).where(eq(adminInvites.id, inv.id));
+  await allowAdminChange(tx, "invite");
   await tx.update(users).set({ adminRole: inv.role, updatedAt: new Date() }).where(eq(users.id, userId));
   await tx.insert(auditLogs).values({ actorId: inv.invitedBy, action: "admin.invite_accepted", targetType: "user", targetId: userId, before: { adminRole: null }, after: { adminRole: inv.role, source: inv.source, inviteId: inv.id } });
   return inv.role;

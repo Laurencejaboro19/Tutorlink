@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { referralCodes, referrals, tutorProfiles, users } from "@/db/schema";
+import { allowAdminChange } from "@/db/admin-change";
 import { acceptInvite, finishAdminSetup } from "@/db/invites";
 import { audit } from "@/lib/audit";
 import { clientIp, consumeOneTimeToken, createSession, destroyAllSessions, destroyOtherSessions, destroySession, getCurrentUser, hashPassword, issueOneTimeToken, verifyPassword } from "@/lib/auth";
@@ -131,7 +132,10 @@ export async function loginAction(_prev: R, formData: FormData): Promise<R> {
   await createSession(user.id);
   await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
   if (user.emailVerifiedAt && !user.adminRole && isBootstrapAdminEmail(user.email)) {
-    await db.update(users).set({ adminRole: "super", updatedAt: new Date() }).where(eq(users.id, user.id));
+    await db.transaction(async (tx) => {
+      await allowAdminChange(tx, "setup");
+      await tx.update(users).set({ adminRole: "super", updatedAt: new Date() }).where(eq(users.id, user.id));
+    });
     await audit({ actorId: user.id, action: "admin.bootstrap_promoted", targetType: "user", targetId: user.id, ip });
   } else if (user.emailVerifiedAt && !user.adminRole) await takeUpInvite(user.id);
   await audit({ actorId: user.id, action: "auth.login", targetType: "user", targetId: user.id, ip });
@@ -182,11 +186,13 @@ export async function verifyEmailToken(token: string): Promise<{ ok: boolean; me
   await db.transaction(async (tx) => {
     const u = await tx.query.users.findFirst({ where: eq(users.id, userId) });
     if (!u) return;
+    const bootstrap = !u.adminRole && isBootstrapAdminEmail(u.email);
+    if (bootstrap) await allowAdminChange(tx, "setup");
     await tx
       .update(users)
       .set({
         emailVerifiedAt: u.emailVerifiedAt ?? new Date(),
-        adminRole: u.adminRole ?? (isBootstrapAdminEmail(u.email) ? "super" : null),
+        ...(bootstrap ? { adminRole: "super" as const } : {}),
         onboardingStep: u.onboardingStep === "verify_email" ? "location" : u.onboardingStep,
         updatedAt: new Date(),
       })
@@ -276,6 +282,8 @@ export async function deleteAccountAction(_prev: R, formData: FormData): Promise
           displayName: null,
           phone: null,
           avatarUrl: null,
+          adminRole: null,
+          pendingEmail: null,
           updatedAt: new Date(),
         })
         .where(and(eq(users.id, user.id)));

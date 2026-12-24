@@ -32,7 +32,7 @@ export async function setLocationAction(_prev: R, formData: FormData): Promise<R
         updatedAt: new Date(),
       })
       .where(eq(users.id, user.id));
-    return succeed({ redirectTo: user.onboardingStep === "complete" ? "/account" : "/onboarding" });
+    return user.onboardingStep === "complete" ? succeed() : succeed({ redirectTo: "/onboarding" });
   } catch (e) {
     return toActionError(e);
   }

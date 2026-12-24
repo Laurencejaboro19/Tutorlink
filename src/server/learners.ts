@@ -7,7 +7,7 @@ import { APP_NAME } from "@/lib/brand";
 import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { DomainError } from "@/lib/result";
-import { GUARDIAN_CONSENT_VERSION, syncVerification } from "@/server/access";
+import { GUARDIAN_CONSENT_VERSION, isIdentityChecked, syncVerification } from "@/server/access";
 
 /**
  * Learner profiles and guardianship.
@@ -92,6 +92,7 @@ export async function saveSelfLearner(userId: string, input: LearnerInput) {
   return db.transaction(async (tx) => {
     const existing = await tx.query.learners.findFirst({ where: and(eq(learners.userId, userId), eq(learners.kind, "self")) });
     if (existing) {
+      if (v.dateOfBirth !== existing.dateOfBirth && (await isIdentityChecked(userId, tx))) throw new DomainError("Your date of birth has been checked. Ask for a change on your Profile page.", "identity_locked");
       await tx.update(learners).set({ ...v, updatedAt: new Date() }).where(eq(learners.id, existing.id));
       await audit({ actorId: userId, action: "learner.self_updated", targetType: "learner", targetId: existing.id }, tx);
       return existing.id;
@@ -100,6 +101,15 @@ export async function saveSelfLearner(userId: string, input: LearnerInput) {
     await audit({ actorId: userId, action: "learner.self_created", targetType: "learner", targetId: row.id }, tx);
     return row.id;
   });
+}
+
+/** The date of birth alone, kept on the same record as the rest of an adult's own learning profile. */
+export async function saveSelfDateOfBirth(tx: Tx, userId: string, fullName: string, dateOfBirth: string | null) {
+  const dob = validDob(dateOfBirth);
+  if (dob && ageOn(dob) < ADULT_AGE) throw new DomainError("An account of your own is for people aged 18 and over. A parent or guardian can add you from their account.", "minor_self_registration");
+  const [row] = await tx.select({ id: learners.id }).from(learners).where(and(eq(learners.userId, userId), eq(learners.kind, "self"))).for("update");
+  if (row) await tx.update(learners).set({ dateOfBirth: dob, updatedAt: new Date() }).where(eq(learners.id, row.id));
+  else if (dob) await tx.insert(learners).values({ fullName, dateOfBirth: dob, kind: "self", userId, createdBy: userId });
 }
 
 /* ------------------------------------------------------------------ */

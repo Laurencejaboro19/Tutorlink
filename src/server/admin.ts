@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, type Tx } from "@/db";
+import { allowAdminChange } from "@/db/admin-change";
 import { finishAdminSetup } from "@/db/invites";
 import {
   attempts,
@@ -310,6 +311,7 @@ export async function removeUser(actor: AdminActor, userId: string, reason: stri
         phone: null,
         avatarUrl: null,
         adminRole: null,
+        pendingEmail: null,
         updatedAt: now,
       })
       .where(eq(users.id, userId));
@@ -378,6 +380,7 @@ export async function setAdminRole(actor: AdminActor, userId: string, adminRole:
     if (!u) throw new DomainError("User not found.");
     if (u.adminRole === adminRole) throw new DomainError("The user already has that role.");
     if (u.adminRole === "super") await assertAnotherSuperAdmin(tx, userId);
+    await allowAdminChange(tx, { superAdmin: actor.id });
     await tx.update(users).set({ adminRole, updatedAt: new Date() }).where(eq(users.id, userId));
     await audit({ actorId: actor.id, actorRole: role, action: adminRole ? "admin.user.admin_granted" : "admin.user.admin_revoked", targetType: "user", targetId: userId, before: { adminRole: u.adminRole }, after: { adminRole } }, tx);
     if (adminRole) await finishAdminSetup(tx, userId);
